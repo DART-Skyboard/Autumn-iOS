@@ -199,6 +199,21 @@ public enum AshOrder {
                       learnedStates: tools.count + ordered.count)
     }
 
+    /// Ash Canvas data mapping (web mirror mapCanvas): sculpted nodes
+    /// -> tool loads, shell links -> buoyancy weights, emo socket ->
+    /// emotional accent; executes through the same order, session-
+    /// scoped, mingles via socket research, condenses journal/native.
+    public static func mapCanvas(toolLoad: [String: Int],
+                                 shell: (geo: Double, mar: Double, aero: Double),
+                                 sockets: [String],
+                                 nodeCount: Int, linkCount: Int) -> Result {
+        let toolsText = toolLoad.map { "\($0.value)x\($0.key)" }
+            .joined(separator: " ")
+        let prompt = "Ash Canvas map: \(nodeCount) nodes, \(linkCount) links, tools \(toolsText)"
+            + (sockets.contains("emo") ? " feel happy wonder" : "")
+        return execute(prompt, units: max(1, nodeCount))
+    }
+
     /// Double-tagged isolated layers + Ash node-block parse
     /// (dartide / leatr-tutorial structure).
     public struct AshParse: Sendable {

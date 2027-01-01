@@ -534,6 +534,29 @@ class AshCanvasViewModel: ObservableObject {
     }
 
     func sendToAutumn(chat: ChatViewModel) {
+        // Data mapping: sculpted map executes through the order of
+        // operations; trace animates the tree; session-scoped context
+        // feeds this thread's analysis/research and condenses into
+        // journal + native shell64 state via the chat allocation path.
+        var toolLoad: [String: Int] = [:]
+        var sockets: [String] = []
+        for node in nodes {
+            toolLoad[node.tool.webKey, default: 0] += 1
+            for sh in node.shellLinks where !["geo", "mar", "aero"].contains(sh) {
+                if !sockets.contains(sh) { sockets.append(sh) }
+            }
+        }
+        let mapped = AshOrder.mapCanvas(
+            toolLoad: toolLoad,
+            shell: (influence.geo, influence.mar, influence.aero),
+            sockets: sockets,
+            nodeCount: nodes.count, linkCount: connections.count)
+        NotificationCenter.default.post(
+            name: .ashOrderExecution, object: nil,
+            userInfo: ["trace": mapped.trace])
+        journal.append(
+            content: "Ash Canvas map executed: \(nodes.count) nodes, \(connections.count) links, ladder \(mapped.ladder.joined(separator: ",")), solution \(mapped.solution), \(mapped.instances.count) reflex instances.",
+            emotion: .inspiring, buoyancy: 0.7, isInternal: true)
         let msg = "Ash Canvas state: \(nodes.count) nodes, \(connections.count) connections. Influence: GEO \(String(format: "%.2f", influence.geo)) MAR \(String(format: "%.2f", influence.mar)) AERO \(String(format: "%.2f", influence.aero)). What do you see in this arrangement?"
         Task { await chat.injectAndSend(msg) }
         statusMessage = "Sent to Autumn"
