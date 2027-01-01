@@ -40,7 +40,17 @@ struct MessageAttachmentRow: View {
         if attachments.count == 1 {
             AttachmentThumb(attachment: attachments[0], size: bubbleSize, onRemove: nil)
         } else if attachments.count > 1 {
-            StackedAttachmentDeck(attachments: attachments)
+            // Contained single row: cards never overlap/stack over the
+            // conversation. Tap a thumb for the full preview.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(attachments) { a in
+                        AttachmentThumb(attachment: a, size: bubbleSize, onRemove: nil)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(maxWidth: 280, alignment: .leading)
         }
     }
 }

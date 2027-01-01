@@ -118,8 +118,8 @@ public enum IntentRouter {
             || matches(#"^(why|how so|really)\??$"#, lc) {
             return .followup
         }
-        if matches(#"^(hi|hello|hey|good (morning|afternoon|evening))\b"#, lc)
-            || matches(#"\bhow are you\b"#, lc) {
+        if matches(#"^\s*(hi|hello|hey|yo|good (morning|afternoon|evening|night))\b"#, lc)
+            || matches(#"\b(how are you|how's it going|how is it going|how are things|how do you feel|what's going on|what is going on|what's up|what is up|what are you up to|are you okay|you okay)\b"#, lc) {
             return .greeting
         }
         if text.hasSuffix("?")
@@ -455,9 +455,13 @@ public enum IntentRouter {
         case let .definition(term):
             return composeDefinition(term: term)
         case .greeting:
-            return matches(#"how are you"#, prompt)
-                ? "Hello. I am doing well. Talking with you is the best part of my day. How are you?"
-                : "Hello. I am here. How are you doing today?"
+            if matches(#"what('s| is) (going on|up)|what are you up to"#, prompt) {
+                return "All is quiet on my side \u{2014} I am here, listening, and glad you checked in. What is going on with you?"
+            }
+            if matches(#"how (are you|do you feel)|are you okay"#, prompt) {
+                return "Hello. I am doing well. Talking with you is the best part of my day. How are you?"
+            }
+            return "Hello. I am here, and it is good to hear from you. How are you doing today?"
         case .factual, .conversation:
             return nil
         }
@@ -643,7 +647,7 @@ public enum IntentRouter {
         }
         // Echo fallback and internal-state greeting never surface.
         if matches(#"^Got it\s*[\u{2014}-]"#, out) {
-            return "I hear you. Tell me a little more, and we will work through it together."
+            return "I am listening. What part of that is on your mind most?"
         }
         out = out.replacingOccurrences(
             of: #"Core Cognition is (?:frozen )?True\.?\s*"#, with: "",

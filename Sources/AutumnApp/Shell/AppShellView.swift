@@ -421,9 +421,6 @@ public struct AppShellView: View {
                 Circle().fill(chrome.accent).frame(width: 5, height: 5)
                 Text("LEATR")
             }
-            Text("OPS: 25")
-            Text("JOURNAL: \(journalVM.entries.count)")
-            Text("SOURCES: 0")
             Spacer()
             Text("© 2026 DART MEADOW")
                 .opacity(0.55)

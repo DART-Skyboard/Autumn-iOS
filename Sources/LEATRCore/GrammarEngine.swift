@@ -425,7 +425,7 @@ public actor GrammarEngine {
 
         // How-are-you style check-ins — answer the actual question asked,
         // in her own feeling-word for the current emotion, not a shell report.
-        let howAreYouPattern = lower.range(of: #"how('?s| is| are)?\s+(you|it|things|everything)\s*(doing|going)?"#, options: .regularExpression) != nil
+        let howAreYouPattern = lower.range(of: #"how('?s| is| are)?\s+(you|it|things|everything)\s*(doing|going)?|what('?s| is)\s+(going on|up)|what are you up to|how do you feel"#, options: .regularExpression) != nil
         if howAreYouPattern {
             return "\(feelingPhrase(emotion)) \(followUpQuestion(tool))"
         }
@@ -447,9 +447,9 @@ public actor GrammarEngine {
         // templates carried the same echo, so they are not used here).
         let reply: String
         if lower.contains("?") {
-            reply = "That is a good question. Tell me a little more about what you mean, and we will work through it together."
+            reply = "That is a good question, and I want to answer it properly. Which part should we start with?"
         } else {
-            reply = "I hear you. Tell me more about that."
+            reply = "I am listening. What part of that is on your mind most?"
         }
         // TF119: removed the "Picking up where we left off" appendage entirely
         // — its firing condition (prior message text != current message text)

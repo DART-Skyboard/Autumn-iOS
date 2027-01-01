@@ -30,6 +30,28 @@ public final class ChatViewModel: ObservableObject {
         UserDefaults.standard.bool(forKey: "autumn.debug.log.v1")
     }
     private var lastMirroredTranscript = ""
+    private var lastSpokenText = ""
+    private var lastSpokenAt: Date?
+    private func speakReply(_ text: String, emotion: EmotionType) {
+        lastSpokenText = text
+        lastSpokenAt = Date()
+        tts.speak(text, emotion: emotion)
+    }
+    /// True when a transcript is Autumn hearing herself (e.g. her
+    /// "tell me more" coming back through the mic into the composer).
+    private func isOwnEcho(_ text: String) -> Bool {
+        func norm(_ s: String) -> [String] {
+            s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+        }
+        let heard = norm(text), spoken = norm(lastSpokenText)
+        guard heard.count >= 2, !spoken.isEmpty else { return false }
+        if let at = lastSpokenAt, !isSpeaking,
+           Date().timeIntervalSince(at) > 20 { return false }
+        let spokenSet = Set(spoken)
+        let overlap = heard.filter { spokenSet.contains($0) }.count
+        return Double(overlap) / Double(heard.count) >= 0.6
+    }
     private var lastVoiceSentText = ""
     private var lastVoiceSentAt: Date?
     /// Long-press context menu state: reply quote + edit-in-place target.
@@ -343,7 +365,7 @@ public final class ChatViewModel: ObservableObject {
                 messages.append(ChatMessage(role: .assistant, content: clean))
                 isThinking = false
                 sentienceState = .idle
-                tts.speak(clean, emotion: currentEmotion)
+                speakReply(clean, emotion: currentEmotion)
                 autosaveIfNeeded()
                 return
             }
@@ -375,7 +397,7 @@ public final class ChatViewModel: ObservableObject {
             messages.append(ChatMessage(role: .assistant, content: clean))
             isThinking = false
             sentienceState = .idle
-            tts.speak(clean, emotion: currentEmotion)
+            speakReply(clean, emotion: currentEmotion)
             autosaveIfNeeded()
             return
         }
@@ -402,7 +424,7 @@ public final class ChatViewModel: ObservableObject {
             messages.append(ChatMessage(role: .assistant, content: clean))
             isThinking = false
             sentienceState = .idle
-            tts.speak(clean, emotion: currentEmotion)
+            speakReply(clean, emotion: currentEmotion)
             autosaveIfNeeded()
             return
         }
@@ -434,7 +456,7 @@ public final class ChatViewModel: ObservableObject {
             )
             messages.append(assistantMsg)
             isThinking = false
-            tts.speak(weatherReply, emotion: turn.emotion)
+            speakReply(weatherReply, emotion: turn.emotion)
             let owner = memoryOwner
             let sid = sessionSID
             Task.detached(priority: .background) {
@@ -516,7 +538,7 @@ public final class ChatViewModel: ObservableObject {
         isThinking = false
         sentienceState = .idle
 
-        tts.speak(response, emotion: turn.emotion)
+        speakReply(response, emotion: turn.emotion)
 
         let owner = memoryOwner
         let sid = sessionSID
@@ -770,6 +792,9 @@ public final class ChatViewModel: ObservableObject {
                 // the final in call mode. Echo guard: ignore transcripts
                 // that arrive while TTS speaks unless voice is active.
                 if self.isSpeaking && !self.voiceActive { return }
+                // Echo guard: her own spoken reply must never be
+                // mirrored into the composer or auto-sent as the user.
+                if self.isOwnEcho(text) { return }
                 self.liveTranscript = text
                 // Mirror into the composer only when it holds nothing the
                 // user typed separately.
