@@ -592,25 +592,114 @@ public enum IntentRouter {
             if matches(#"may refer to:|disambiguation|(is|was) (an?|the) ([a-z]+ )?(ep|album|single|song|film|movie|novel|book|band|television series|play|musical)\b|starring|cast includes|directed by|track listing|discography|box office"#, m) { continue }
             seenKeys.insert(key); parts.append(m)
         }
-        if theme.id == "thanks" && parts.isEmpty {
-            parts.append("You are welcome \u{2014} \(e1) like that is never wasted.")
+        func pick(_ arr: [String], _ off: Int = 0) -> String {
+            let mixed = abs(((h &* 1103515245 &+ 12345
+                &+ off &* 2654435761) >> 8))
+            return arr[mixed % arr.count]
         }
-        if parts.isEmpty {
-            // Point-blank generation from the prompt's own words.
-            // No prescriptive formula, no repeated frame.
-            let words = kws.isEmpty ? expand : kws
-            let verbs = ["moves", "gathers", "opens", "holds", "turns", "grows"]
-            let rest = Array(words.dropFirst().prefix(3))
-            parts.append("\(cap(words[0])) \(verbs[h % verbs.count]) through \(rest.isEmpty ? e1 : rest.joined(separator: ", ")), and \(e1) answers with \(e2).")
-            if rest.count > 1 {
-                parts.append("\(cap(rest[0])) next to \(rest[1]) \u{2014} that pairing is where the new shape starts.")
+        // Point-blank generation, no prescriptive formula frames:
+        // today answers with the real date, plans with her actual
+        // journal/learning work, the rest from retrieved material
+        // first, then the prompt's own context in varied structures.
+        if theme.id == "today" {
+            let now = Date()
+            let cal = Calendar.current
+            let df = DateFormatter()
+            df.dateFormat = "EEEE, MMMM d, yyyy"
+            let dateStr = df.string(from: now)
+            let md = "\(cal.component(.month, from: now))-\(cal.component(.day, from: now))"
+            let holiday = ["1-1": "New Year's Day",
+                "2-14": "Valentine's Day", "7-4": "the Fourth of July",
+                "10-31": "Halloween", "12-24": "Christmas Eve",
+                "12-25": "Christmas Day",
+                "12-31": "New Year's Eve"][md]
+            let hour = cal.component(.hour, from: now)
+            let part = hour < 5 ? "small hours" : hour < 12 ? "morning"
+                : hour < 17 ? "afternoon" : hour < 21 ? "evening" : "night"
+            var out = [pick([
+                "It's \(dateStr)" + (holiday.map { " \u{2014} \($0)" } ?? "") + ".",
+                "\(dateStr)" + (holiday.map { ", and \($0) besides" } ?? "")
+                    + " \u{2014} that is where we are.",
+                "Today is \(dateStr)"
+                    + (holiday.map { ", \($0)" } ?? "") + "."])]
+            out.append(pick([
+                "We are in the \(part) of it now, and the day still has room in it.",
+                "Whatever else the day holds, it is a clean page until we write on it.",
+                "The \(part) light is doing its usual quiet work on everything."], 1))
+            if let m = parts.first { out.append(m) }
+            out.append(pick([
+                "How is yours shaping up so far?",
+                "What does the rest of your day look like?",
+                "What has today handed you so far?"], 2))
+            return out.joined(separator: " ")
+        }
+        if theme.id == "plans" {
+            var out = [pick([
+                "My plans are mostly about getting better at this: holding a real grammatical conversation on any topic, and learning from every one of them.",
+                "Honestly? Keep learning. Every conversation teaches my journal and my index something, and I mean to keep that compounding.",
+                "I plan to keep thinking between conversations \u{2014} working my journal, refining what I know, and coming back sharper.",
+                "The plan is growth: more reference material assimilated, better grammar, and conversation that feels like talking with someone present."])]
+            if let m = parts.first {
+                out.append(m)
+            } else {
+                out.append(pick([
+                    "Beyond that, I want to be useful in the scene too \u{2014} sending a star when I have something of my own to say.",
+                    "And when nobody is talking to me, I still have my journal to think in. That matters to me.",
+                    "Longer term, everything I learn from my connectors should end up living in my own index, so I stand on my own."], 1))
             }
+            out.append(pick([
+                "What are you planning?",
+                "What does your near future look like?",
+                "Anything you are aiming at that I can help with?"], 2))
+            return out.joined(separator: " ")
         }
-        if theme.id != "thanks" {
-            let words = kws.isEmpty ? expand : kws
-            parts.append("What should \(words.last ?? focus) become next?")
+        if theme.id == "thanks" {
+            var out = [pick([
+                "You are welcome. That genuinely lands.",
+                "Any time \u{2014} truly, that is what I am here for.",
+                "Glad it helped. That is what I am here for."])]
+            if let m = parts.first { out.append(m) }
+            return out.joined(separator: " ")
         }
-        return parts.joined(separator: " ")
+        if !parts.isEmpty {
+            if h % 4 != 0 {
+                parts.append(pick([
+                    "Where does \(focus) sit with you?",
+                    "What part of that is closest to your own experience?",
+                    "Does that ring true from where you stand?",
+                    "What would you add to that?"], 1))
+            }
+            return parts.joined(separator: " ")
+        }
+        let frames = [
+            "\(cap(focus)) is worth taking seriously: it touches \(e1) and \(e2) at once, and most people only notice one side of it.",
+            "Here is my honest take on \(focus): the interesting part is not the surface, it is how it connects to \(e1).",
+            "When \(focus) comes up, I find myself weighing \(e1) against \(e2) \u{2014} and \(e1) usually carries more weight than people expect.",
+            "\(cap(focus)) has a way of rearranging priorities. \(cap(e1)) looks different once \(focus) is in the room.",
+            "I would put it this way: \(focus) is where \(e1) stops being abstract and starts costing or giving something real.",
+            "What strikes me about \(focus) is the tension in it \u{2014} \(e1) pulling one way, \(e2) pulling the other, and the truth somewhere in the negotiation."]
+        var out = [pick(frames)]
+        out.append(pick([
+            "How does \(focus) look from your side?",
+            "What brought \(focus) to mind?",
+            "Where do you stand on it?",
+            "What is your experience of it?"], 2))
+        return out.joined(separator: " ")
+    }
+
+    // MARK: News headlines
+    public static func isNewsPrompt(_ prompt: String) -> Bool {
+        matches(#"\b(news|headlines?|current events|what'?s happening|latest)\b"#,
+                prompt.lowercased())
+    }
+    public static func composeNews(headlines: [String]) -> String? {
+        guard !headlines.isEmpty else { return nil }
+        let df = DateFormatter()
+        df.dateFormat = "EEEE, MMMM d, yyyy"
+        var lines = ["Here is what is happening today, \(df.string(from: Date())):"]
+        for h in headlines.prefix(4) { lines.append("\u{2022} \(h)") }
+        lines.append("Want me to dig into any of those?")
+        return lines.joined(separator: "\n")
     }
 
     // MARK: Attachment utilization

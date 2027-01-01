@@ -439,6 +439,23 @@ public final class ChatViewModel: ObservableObject {
             autosaveIfNeeded()
             return
         }
+        // News: real dated headlines, composed directly.
+        if intent == .factual,
+           IntentRouter.isNewsPrompt(allocation.correctedText) {
+            let headlines = await WebResearch.fetchHeadlines()
+            if let news = IntentRouter.composeNews(headlines: headlines) {
+                isThinking = true
+                Shell64Socket.shared.learn(allocation.states)
+                JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+                let clean = IntentRouter.stripMeta(news)
+                messages.append(ChatMessage(role: .assistant, content: clean))
+                isThinking = false
+                sentienceState = .idle
+                speakReply(clean, emotion: currentEmotion)
+                autosaveIfNeeded()
+                return
+            }
+        }
         // Assimilation (web cfee0d3): retrieve from training-tree
         // library index + topic packs + journal + native + Ergo,
         // compose FROM that material. Creator questions keep the

@@ -25,6 +25,58 @@ public enum WebResearch {
         return prompt
     }
 
+    /// Real dated headlines from the Wikipedia Current Events
+    /// portal (today, falling back to yesterday), parsed from
+    /// wikitext bullets. Public, no key, timeout-bounded.
+    public static func fetchHeadlines() async -> [String] {
+        for offset in [0, 1] {
+            let d = Date().addingTimeInterval(-Double(offset) * 86400)
+            let f = DateFormatter()
+            f.dateFormat = "yyyy_MMMM_d"
+            f.locale = Locale(identifier: "en_US_POSIX")
+            let page = "Portal:Current_events/\(f.string(from: d))"
+            guard let enc = page.addingPercentEncoding(
+                    withAllowedCharacters: .urlQueryAllowed),
+                  let url = URL(string:
+                    "https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&format=json&origin=*&page=\(enc)")
+            else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 8)
+            req.setValue("Autumn-iOS/1.1 (LEATR)", forHTTPHeaderField: "User-Agent")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let parse = obj["parse"] as? [String: Any],
+                  let wikitext = parse["wikitext"] as? [String: Any],
+                  let text = wikitext["*"] as? String
+            else { continue }
+            var out: [String] = []
+            for line in text.split(separator: "\n") {
+                if out.count >= 6 { break }
+                var t = String(line)
+                guard t.hasPrefix("*") else { continue }
+                t = t.trimmingCharacters(in: CharacterSet(charactersIn: "* "))
+                t = t.replacingOccurrences(
+                    of: #"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]"#,
+                    with: "$1", options: .regularExpression)
+                t = t.replacingOccurrences(
+                    of: #"\[https?://[^\s\]]+\s*([^\]]*)\]"#,
+                    with: "$1", options: .regularExpression)
+                t = t.replacingOccurrences(of: "'''", with: "")
+                    .replacingOccurrences(of: "''", with: "")
+                    .replacingOccurrences(
+                        of: "<[^>]+>", with: "",
+                        options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                if t.count >= 40, t.hasSuffix(".") || t.hasSuffix("!")
+                    || t.hasSuffix("?") {
+                    out.append(t)
+                }
+            }
+            if !out.isEmpty { return out }
+        }
+        return []
+    }
+
     public static func fetch(prompt: String) async -> [String] {
         let q = query(for: prompt)
         guard let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
