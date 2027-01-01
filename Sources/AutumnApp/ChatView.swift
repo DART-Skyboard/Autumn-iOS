@@ -57,9 +57,11 @@ public struct ChatView: View {
                     }
                 }
 
-                // MARK: — Input bar
+                // MARK: — Call bar + Input bar
+                CallBar()
                 InputBar(compact: compact)
             }
+            CallOrbOverlay()
         }
     }
 }
@@ -249,6 +251,7 @@ struct InputBar: View {
     @State private var showPhotosPicker = false
     @State private var photoPickerItems: [PhotosPickerItem] = []
     @State private var composerHeight: CGFloat = 40
+    @State private var showConnectors = false
 
     private var canSend: Bool {
         !chatVM.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -277,6 +280,29 @@ struct InputBar: View {
                     .frame(width: btn, height: btn)
                     .background(themeVM.current.surface)
                     .cornerRadius(btn / 2)
+            }
+
+            Button { chatVM.toggleCall() } label: {
+                Image(systemName: chatVM.callActive ? "phone.down.fill" : "phone.fill")
+                    .foregroundColor(chatVM.callActive ? .red : themeVM.current.accent)
+                    .frame(width: btn, height: btn)
+                    .background(themeVM.current.surface)
+                    .cornerRadius(btn / 2)
+            }
+            .accessibilityLabel(chatVM.callActive ? "Hang up" : "Start voice call")
+
+            Button { showConnectors = true } label: {
+                Image(systemName: "puzzlepiece.extension.fill")
+                    .foregroundColor(themeVM.current.accent)
+                    .frame(width: btn, height: btn)
+                    .background(themeVM.current.surface)
+                    .cornerRadius(btn / 2)
+            }
+            .accessibilityLabel("Connectors")
+            .sheet(isPresented: $showConnectors) {
+                ConnectorsSheet()
+                    .environmentObject(chatVM)
+                    .environmentObject(themeVM)
             }
 
             Button { showAttachMenu = true } label: {

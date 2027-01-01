@@ -25,6 +25,69 @@ public final class ChatViewModel: ObservableObject {
     @Published public var errorMessage: String? = nil
     @Published public var pendingAttachments: [ChatAttachment] = []
 
+    // MARK: — Call mode (web autumn-call.js port)
+    // Persistent call: voice, typed prompts and attachments merge into one
+    // ordered queue; composer stays live; only hang-up ends the call.
+    @Published public var callActive = false
+    @Published public var callMuted = false
+    @Published public var callExpanded = false
+    @Published public var queuedCount = 0
+    private var callStartedAt: Date?
+    private var callTimer: Timer?
+    @Published public var callElapsed: TimeInterval = 0
+    private var promptQueue: [String] = []
+    private var resumeRemainder: String?
+
+    public var callStatusLabel: String {
+        if callMuted { return "Muted" }
+        if isSpeaking { return "Speaking" }
+        if isThinking { return "Thinking" }
+        if isListening { return "Listening" }
+        return "On call — type or talk"
+    }
+    public var callTimerLabel: String {
+        let s = Int(callElapsed)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    public func toggleCall() { callActive ? endCall() : startCall() }
+
+    public func startCall() {
+        callActive = true
+        callMuted = false
+        callStartedAt = Date()
+        callElapsed = 0
+        callTimer?.invalidate()
+        callTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let start = self.callStartedAt else { return }
+                self.callElapsed = Date().timeIntervalSince(start)
+            }
+        }
+        if !isListening { startListening() }
+    }
+
+    public func endCall() {
+        callActive = false
+        callExpanded = false
+        callTimer?.invalidate()
+        callTimer = nil
+        promptQueue.removeAll()
+        queuedCount = 0
+        if isListening { stopListening() }
+        tts.stop()
+        isSpeaking = false
+    }
+
+    public func toggleCallMute() {
+        callMuted.toggle()
+        if callMuted {
+            if isListening { stopListening() }
+        } else if callActive && !isListening {
+            startListening()
+        }
+    }
+
     public var memoryOwner: String = "guest"
     public var sessionSID: String = String(UUID().uuidString.prefix(8)).lowercased()
 
@@ -106,12 +169,20 @@ public final class ChatViewModel: ObservableObject {
         // plain kind/count signal instead of names, e.g. "[2 images
         // attached]", so a reply can still reference that something was
         // attached without ever surfacing a filename.
+        // Shell64 socket: grammar-correct first, allocate by Tool Radian
+        // rules, research (Ergo/native), then learn from the interaction.
+        let allocation = Shell64Socket.shared.allocate(text, source: callActive ? "voice" : "prompt")
+        let showNotes = UserDefaults.standard.object(forKey: "autumn.correction.notes.v1") as? Bool ?? true
+        if showNotes, let note = allocation.correctionNote, !text.isEmpty {
+            messages.append(ChatMessage(role: .assistant, content: note, isInternal: false))
+        }
         let display = text
         let kindCounts = Dictionary(grouping: files, by: { $0.kind }).mapValues(\.count)
         let kindSummary = kindCounts.map { kind, count in
             count == 1 ? "\(count) \(kind.rawValue)" : "\(count) \(kind.rawValue)s"
         }.joined(separator: ", ")
-        let grammar = files.isEmpty ? display : (display.isEmpty ? "[\(kindSummary) attached]" : display + "\n\n[\(kindSummary) attached]")
+        let corrected = text.isEmpty ? display : allocation.correctedText
+        let grammar = files.isEmpty ? corrected : (corrected.isEmpty ? "[\(kindSummary) attached]" : corrected + "\n\n[\(kindSummary) attached]")
 
         let userMsg = ChatMessage(role: .user, content: display, attachments: files)
         messages.append(userMsg)
@@ -215,7 +286,22 @@ public final class ChatViewModel: ObservableObject {
         let inner = ChatMessage(role: .assistant, content: turn.innerThought, isInternal: true)
         messages.append(inner)
 
-        let response = turn.reply
+        // Learn into the native index; name sources like the web socket.
+        let known = Shell64Socket.shared.knownStates(matching: allocation)
+        Shell64Socket.shared.learn(allocation.states)
+        if !files.isEmpty {
+            Shell64Socket.shared.learn(allocation.states.map {
+                Shell64State(tool: $0.tool, shell: $0.shell, angle: $0.angle,
+                             bothPolarities: $0.bothPolarities, seen: 1, source: "media")
+            })
+        }
+        let useErgo = UserDefaults.standard.object(forKey: "autumn.ergo.chat.v1") as? Bool ?? true
+        var sources = ["Native Shell64 index (\(known.count) known state(s); \(Shell64Socket.shared.learnedCount) learned)"]
+        if useErgo && ErgoConnector.shared.connected {
+            sources.insert("Ergo Shell64 (decoded-index lookup — not inference)", at: 0)
+        }
+        let response = turn.reply + "\n\nSources used: " + sources.joined(separator: ", ")
+            + " — via the shell64 socket; this interaction was condensed into the native index."
 
         // Ash Star 3D — never dump geometry or user chat as the star thought.
         let low = (text + " " + response).lowercased()
@@ -279,7 +365,30 @@ public final class ChatViewModel: ObservableObject {
     public var isBusyOrSpeaking: Bool { isThinking || isSpeaking }
 
     public func sendTapped() {
-        currentSendTask = Task { await self.send() }
+        // Barge-in: while speaking/thinking, immediate-intent prompts
+        // (stop/correction/question/urgency) interrupt and are answered at
+        // once; fold-intent prompts queue in order and dispatch when idle.
+        // Typed sends never end an active call.
+        if isBusyOrSpeaking {
+            let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty && BargeIn.decide(text) == .fold {
+                promptQueue.append(text)
+                queuedCount = promptQueue.count
+                inputText = ""
+                return
+            }
+            if isSpeaking { tts.stop(); isSpeaking = false }
+        }
+        currentSendTask = Task {
+            await self.send()
+            // Drain folded prompts in order; resume after interruption.
+            while !self.promptQueue.isEmpty {
+                let next = self.promptQueue.removeFirst()
+                self.queuedCount = self.promptQueue.count
+                self.inputText = next
+                await self.send()
+            }
+        }
     }
 
     public func stopProcessingOrSpeaking() {
