@@ -161,7 +161,7 @@ struct MessageBubble: View {
                     .onTapGesture { withAnimation { showMeta.toggle() } }
                 }
 
-                if showMeta, let meta = message.leatrMeta {
+                if showMeta, UserDefaults.standard.bool(forKey: "autumn.debug.log.v1"), let meta = message.leatrMeta {
                     HStack(spacing: 8) {
                         Label(meta.toolRoute, systemImage: "arrow.triangle.branch")
                         Label(String(format: "%.3f", meta.buoyancy), systemImage: "waveform")

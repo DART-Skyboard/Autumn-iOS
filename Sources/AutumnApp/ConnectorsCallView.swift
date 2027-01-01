@@ -12,7 +12,10 @@ struct ConnectorsSheet: View {
     @ObservedObject private var ergo = ErgoConnector.shared
     @State private var hfToken = ""
     @AppStorage("autumn.ergo.chat.v1") private var useErgoInChat = true
-    @AppStorage("autumn.correction.notes.v1") private var showCorrectionNotes = true
+    @AppStorage("autumn.correction.notes.v1") private var showCorrectionNotes = false
+    @AppStorage("autumn.debug.log.v1") private var debugLog = false
+    @AppStorage(AutumnTTS.voiceDefaultsKey) private var selectedVoiceID = ""
+    @State private var voiceOptions: [AutumnVoiceOption] = []
     @AppStorage("autumn_minimal_ui") private var minimalUI = true
 
     var body: some View {
@@ -76,6 +79,31 @@ struct ConnectorsSheet: View {
                     Button("Reflect") { _ = JournalCognition.shared.reflect(threshold: 1) }
                 }
 
+                Section("Voice") {
+                    Text("Current: \(AutumnTTS.shared.currentVoiceOption?.displayName ?? "System default")")
+                        .font(.subheadline.weight(.semibold))
+                    Picker("Autumn's voice", selection: $selectedVoiceID) {
+                        Text("Best available (automatic)").tag("")
+                        ForEach(voiceOptions) { option in
+                            Text(option.displayName).tag(option.id)
+                        }
+                    }
+                    .onChange(of: selectedVoiceID) { id in
+                        AutumnTTS.shared.selectedVoiceIdentifier = id.isEmpty ? nil : id
+                    }
+                    Button("Preview voice") {
+                        if selectedVoiceID.isEmpty {
+                            AutumnTTS.shared.speak("Hello, I'm Autumn. This is how I'll sound when we talk.", emotion: .neutral)
+                        } else {
+                            AutumnTTS.shared.previewVoice(identifier: selectedVoiceID)
+                        }
+                    }
+                    Text("For a much calmer, more natural voice, download an Enhanced or Premium English voice: iOS Settings → Accessibility → Spoken Content → Voices → English, then pick it here. Premium voices rank first automatically.")
+                        .font(.caption).foregroundColor(.secondary)
+                    Toggle("Debug log (sources, states, corrections)", isOn: $debugLog)
+                    Text("Off by default: chat and speech stay grammatical conversation only. Behind-the-scenes logic goes to the journal/console.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
                 Section("Chat") {
                     Button(chatVM.callActive ? "End call" : "Start voice call") {
                         chatVM.toggleCall()
@@ -103,6 +131,12 @@ struct ConnectorsSheet: View {
                 }
             }
             .navigationTitle("CONNECTORS")
+            .onAppear {
+                voiceOptions = AutumnTTS.voiceOptions()
+                if selectedVoiceID.isEmpty {
+                    selectedVoiceID = AutumnTTS.shared.selectedVoiceIdentifier ?? ""
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

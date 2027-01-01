@@ -24,6 +24,14 @@ public final class ChatViewModel: ObservableObject {
     @Published public var isListening = false
     @Published public var errorMessage: String? = nil
     @Published public var pendingAttachments: [ChatAttachment] = []
+    /// Behind-the-scenes log (sources/states/corrections/meta) — off by
+    /// default; chat bubbles and speech carry grammatical conversation only.
+    public var debugLogEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "autumn.debug.log.v1")
+    }
+    private var lastMirroredTranscript = ""
+    private var lastVoiceSentText = ""
+    private var lastVoiceSentAt: Date?
 
     // MARK: — Call mode (web autumn-call.js port)
     // Persistent call: voice, typed prompts and attachments merge into one
@@ -154,12 +162,14 @@ public final class ChatViewModel: ObservableObject {
         pendingAttachments.removeAll { $0.id == id }
     }
 
-    public func send() async {
-        let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = pendingAttachments
+    public func send(overrideText: String? = nil) async {
+        let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
+        let files = overrideText == nil ? pendingAttachments : []
         guard !text.isEmpty || !files.isEmpty else { return }
-        inputText = ""
-        pendingAttachments = []
+        if overrideText == nil {
+            inputText = ""
+            pendingAttachments = []
+        }
 
         // TF154: was echoing raw filenames (autumn-pick-<uuid>...) both in
         // the chat bubble and into what GrammarEngine sees — ugly and,
@@ -172,8 +182,7 @@ public final class ChatViewModel: ObservableObject {
         // Shell64 socket: grammar-correct first, allocate by Tool Radian
         // rules, research (Ergo/native), then learn from the interaction.
         let allocation = Shell64Socket.shared.allocate(text, source: callActive ? "voice" : "prompt")
-        let showNotes = UserDefaults.standard.object(forKey: "autumn.correction.notes.v1") as? Bool ?? true
-        if showNotes, let note = allocation.correctionNote, !text.isEmpty {
+        if debugLogEnabled, let note = allocation.correctionNote, !text.isEmpty {
             messages.append(ChatMessage(role: .assistant, content: note, isInternal: false))
         }
         let display = text
@@ -220,7 +229,8 @@ public final class ChatViewModel: ObservableObject {
             isThinking = true
             let r = await AshAgentsModel.shared.answer(text)
             AshAgentsModel.shared.record(text, r)
-            messages.append(ChatMessage(role: .assistant, content: r.text + (r.program.map { "\n\n[Ash program]\n" + $0 } ?? "")))
+            let ashSuffix = debugLogEnabled ? (r.program.map { "\n\n[Ash program]\n" + $0 } ?? "") : ""
+            messages.append(ChatMessage(role: .assistant, content: r.text + ashSuffix))
             isThinking = false
             sentienceState = .idle
             return
@@ -306,8 +316,15 @@ public final class ChatViewModel: ObservableObject {
         if useErgo && ErgoConnector.shared.connected {
             sources.insert("Ergo Shell64 (decoded-index lookup — not inference)", at: 0)
         }
-        let response = turn.reply + "\n\nSources used: " + sources.joined(separator: ", ")
-            + " — via the shell64 socket; this interaction was condensed into the native index."
+        // Grammatical conversation only in the bubble and in speech.
+        // Sources/states/lookup labels go to the debug log (off by default).
+        let response = turn.reply
+        if debugLogEnabled {
+            messages.append(ChatMessage(role: .assistant,
+                content: "Sources used: " + sources.joined(separator: ", ")
+                    + " — via the shell64 socket; this interaction was condensed into the native index.",
+                isInternal: false))
+        }
 
         // Ash Star 3D — never dump geometry or user chat as the star thought.
         let low = (text + " " + response).lowercased()
@@ -391,8 +408,7 @@ public final class ChatViewModel: ObservableObject {
             while !self.promptQueue.isEmpty {
                 let next = self.promptQueue.removeFirst()
                 self.queuedCount = self.promptQueue.count
-                self.inputText = next
-                await self.send()
+                await self.send(overrideText: next)
             }
         }
     }
@@ -469,11 +485,12 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    /// After hangover, if transcript is stable, send it (call mode) so the
-    /// loop is seamless: live transcript -> final to chat -> spoken reply.
-    private func scheduleEndpoint() {
+    /// After VAD hangover / transcript stability, auto-send the final in
+    /// call mode — no Send tap. Typed composer text is preserved separately:
+    /// only a mirrored transcript is cleared from the composer.
+    private func scheduleEndpoint(delay: TimeInterval = 0.6) {
         endpointTimer?.invalidate()
-        endpointTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
+        endpointTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.callActive, !self.voiceActive else { return }
                 let text = self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -483,10 +500,47 @@ public final class ChatViewModel: ObservableObject {
                     self.scheduleEndpoint()
                     return
                 }
-                self.liveTranscript = ""
-                self.inputText = text
-                self.sendTapped()
+                self.autoSendVoice(text)
             }
+        }
+    }
+
+    private func autoSendVoice(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard callActive, !text.isEmpty else { return }
+        if text == lastVoiceSentText, let at = lastVoiceSentAt,
+           Date().timeIntervalSince(at) < 3 { return }
+        lastVoiceSentText = text
+        lastVoiceSentAt = Date()
+        liveTranscript = ""
+        if inputText == lastMirroredTranscript { inputText = "" }
+        lastMirroredTranscript = ""
+        endpointTimer?.invalidate()
+        if isBusyOrSpeaking && !isSpeaking {
+            promptQueue.append(text)
+            queuedCount = promptQueue.count
+        } else {
+            if isSpeaking { tts.stop(); isSpeaking = false }
+            currentSendTask = Task {
+                await self.send(overrideText: text)
+                while !self.promptQueue.isEmpty {
+                    let next = self.promptQueue.removeFirst()
+                    self.queuedCount = self.promptQueue.count
+                    await self.send(overrideText: next)
+                }
+            }
+        }
+        restartRecognition()
+    }
+
+    /// Fresh recognition request so the next utterance starts clean instead
+    /// of appending to (and re-sending) the previous transcript.
+    private func restartRecognition() {
+        guard callActive, !callMuted, isListening else { return }
+        stopListening()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, self.callActive, !self.callMuted, !self.isListening else { return }
+            self.beginRecognition()
         }
     }
 
@@ -545,11 +599,20 @@ public final class ChatViewModel: ObservableObject {
                 // that arrive while TTS speaks unless voice is active.
                 if self.isSpeaking && !self.voiceActive { return }
                 self.liveTranscript = text
-                self.inputText = text
+                // Mirror into the composer only when it holds nothing the
+                // user typed separately.
+                if self.inputText.isEmpty || self.inputText == self.lastMirroredTranscript {
+                    self.inputText = text
+                    self.lastMirroredTranscript = text
+                }
                 self.lastTranscriptChangeAt = Date()
-                if result.isFinal && self.callActive && !text.isEmpty {
-                    self.liveTranscript = ""
-                    self.sendTapped()
+                if self.callActive && !text.isEmpty {
+                    if result.isFinal {
+                        self.autoSendVoice(text)
+                    } else {
+                        // Stability fallback if VAD hangover never fires.
+                        self.scheduleEndpoint(delay: 1.6)
+                    }
                 }
             }
         }

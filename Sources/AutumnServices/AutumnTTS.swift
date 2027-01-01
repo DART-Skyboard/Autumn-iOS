@@ -48,7 +48,80 @@ public struct NateVoiceParams: Codable, Sendable, Equatable {
     }
 }
 
+/// One selectable system voice, ranked for a calm conversational sound.
+public struct AutumnVoiceOption: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let language: String
+    public let qualityLabel: String   // Premium / Enhanced / Default
+    public var displayName: String { "\(name) — \(qualityLabel) (\(language))" }
+}
+
 public final class AutumnTTS: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+    public static let voiceDefaultsKey = "autumn.tts.voice.id.v1"
+
+    /// English voices ranked premium > enhanced > default, calm female first.
+    public static func rankedVoices() -> [AVSpeechSynthesisVoice] {
+        let preferredNames = ["ava","zoe","samantha","allison","nicky","serena","joelle","evan","susan","karen","moira","tessa","fiona"]
+        func score(_ v: AVSpeechSynthesisVoice) -> Int {
+            var s = 0
+            switch v.quality {
+            case .premium: s += 300
+            case .enhanced: s += 200
+            default: s += 100
+            }
+            if v.identifier.lowercased().contains("premium") { s += 30 }
+            if v.identifier.lowercased().contains("enhanced") { s += 20 }
+            if v.gender == .female { s += 40 }
+            if v.language == "en-US" { s += 20 } else if v.language.hasPrefix("en") { s += 8 }
+            if let i = preferredNames.firstIndex(of: v.name.lowercased()) { s += (preferredNames.count - i) }
+            return s
+        }
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { v in
+                guard v.language.hasPrefix("en") else { return false }
+                if #available(iOS 17.0, *), v.voiceTraits.contains(.isNoveltyVoice) { return false }
+                return true
+            }
+            .sorted { score($0) > score($1) }
+    }
+
+    public static func voiceOptions(limit: Int = 24) -> [AutumnVoiceOption] {
+        rankedVoices().prefix(limit).map { v in
+            AutumnVoiceOption(id: v.identifier, name: v.name, language: v.language,
+                              qualityLabel: v.quality == .premium ? "Premium" : (v.quality == .enhanced ? "Enhanced" : "Default"))
+        }
+    }
+
+    public var selectedVoiceIdentifier: String? {
+        get { UserDefaults.standard.string(forKey: Self.voiceDefaultsKey) }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: Self.voiceDefaultsKey) }
+            else { UserDefaults.standard.removeObject(forKey: Self.voiceDefaultsKey) }
+        }
+    }
+
+    public var currentVoiceOption: AutumnVoiceOption? {
+        guard let v = bestVoice(for: .neutral) else { return nil }
+        return AutumnVoiceOption(id: v.identifier, name: v.name, language: v.language,
+                                 qualityLabel: v.quality == .premium ? "Premium" : (v.quality == .enhanced ? "Enhanced" : "Default"))
+    }
+
+    public func previewVoice(identifier: String) {
+        selectedVoiceIdentifier = identifier
+        speak("Hello, I'm Autumn. This is how I'll sound when we talk.", emotion: .neutral)
+    }
+
+    /// Spoken text is the reply only: strip any behind-the-scenes metadata
+    /// (sources/states/lookup labels) even if a caller passes it through.
+    public static func spokenText(from text: String) -> String {
+        var t = text
+        for marker in ["\n\nSources used:", "Sources used:", "\n\n[Ash program]", "[Ash program]"] {
+            if let r = t.range(of: marker) { t = String(t[..<r.lowerBound]) }
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static let shared = AutumnTTS()
     private let synthesizer  = AVSpeechSynthesizer()
     public var onSpeakingStart:  (() -> Void)?
@@ -71,9 +144,10 @@ public final class AutumnTTS: NSObject, AVSpeechSynthesizerDelegate, @unchecked 
 
     // MARK: - Speak
     public func speak(_ text: String, emotion: EmotionType) {
-        guard !text.isEmpty else { return }
+        let clean = Self.spokenText(from: text)
+        guard !clean.isEmpty else { return }
         synthesizer.stopSpeaking(at: .immediate)
-        let utterance        = AVSpeechUtterance(string: text)
+        let utterance        = AVSpeechUtterance(string: clean)
         utterance.voice      = bestVoice(for: emotion)
         let nate = NateVoiceParams.load()
         if nate.applied {
@@ -98,49 +172,24 @@ public final class AutumnTTS: NSObject, AVSpeechSynthesizerDelegate, @unchecked 
     // MARK: - Voice Selection
     /// Selects the best available neural voice for the given emotion
     private func bestVoice(for emotion: EmotionType) -> AVSpeechSynthesisVoice? {
-        // Preferred neural voices — Autumn uses Allison/Samantha style
-        let preferredIDs = [
-            "com.apple.voice.premium.en-US.Zoe",      // iOS 17+ premium
-            "com.apple.voice.enhanced.en-US.Zoe",     // iOS 16 enhanced
-            "com.apple.voice.premium.en-US.Nicky",
-            "com.apple.voice.enhanced.en-US.Nicky",
-            "com.apple.voice.enhanced.en-US.Samantha",
-            "com.apple.voice.enhanced.en-US.Allison",
-        ]
-        for id in preferredIDs {
-            if let voice = AVSpeechSynthesisVoice(identifier: id) {
-                return voice
-            }
+        if let id = selectedVoiceIdentifier,
+           let chosen = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.identifier == id }) {
+            return chosen
         }
-        // Fallback to any enhanced English voice
-        if #available(iOS 17.0, *) {
-            let voices = AVSpeechSynthesisVoice.speechVoices()
-                .filter { $0.language.hasPrefix("en") }
-            let premium = voices.first { voice in
-                let traits = voice.voiceTraits
-                return traits.contains(.isPersonalVoice)
-            }
-            if let premium { return premium }
-            let enhanced = voices.first { voice in
-                let traits = voice.voiceTraits
-                return !traits.contains(.isNoveltyVoice)
-            }
-            if let enhanced { return enhanced }
-        }
-        return AVSpeechSynthesisVoice(language: "en-US")
+        return Self.rankedVoices().first ?? AVSpeechSynthesisVoice(language: "en-US")
     }
 
     private func rateFor(emotion: EmotionType) -> Float {
         switch emotion {
-        case .excited:   return 0.52
-        case .concerned: return 0.44
+        case .excited:   return 0.50
+        case .concerned: return 0.46
         default:         return 0.48
         }
     }
 
     private func pitchFor(emotion: EmotionType) -> Float {
         switch emotion {
-        case .excited: return 1.08
+        case .excited: return 1.03
         default:       return 1.0
         }
     }
