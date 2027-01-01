@@ -64,6 +64,18 @@ struct ConnectorsSheet: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
 
+                Section("Journal Cognition") {
+                    Text(JournalCognition.shared.statusLine())
+                        .font(.subheadline)
+                    Text("The journal is a neural network; the shell64 index is its redundant twin. Either can rebuild the other's structural states. Raw text is journaled only with admin content learning on.")
+                        .font(.caption).foregroundColor(.secondary)
+                    Button("Optimize journal") { _ = JournalCognition.shared.optimize() }
+                    Button("Sync redundancy (journal ↔ shell64)") {
+                        _ = JournalCognition.shared.syncRedundancy()
+                    }
+                    Button("Reflect") { _ = JournalCognition.shared.reflect(threshold: 1) }
+                }
+
                 Section("Chat") {
                     Button(chatVM.callActive ? "End call" : "Start voice call") {
                         chatVM.toggleCall()

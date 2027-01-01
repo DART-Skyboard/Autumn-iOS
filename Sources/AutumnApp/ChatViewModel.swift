@@ -289,6 +289,12 @@ public final class ChatViewModel: ObservableObject {
         // Learn into the native index; name sources like the web socket.
         let known = Shell64Socket.shared.knownStates(matching: allocation)
         Shell64Socket.shared.learn(allocation.states)
+        // Journal cognition: observe every interaction (structural by
+        // default), reflect on recurring patterns, keep redundancy synced.
+        JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+        if let insight = JournalCognition.shared.reflect() {
+            messages.append(ChatMessage(role: .assistant, content: insight, isInternal: true))
+        }
         if !files.isEmpty {
             Shell64Socket.shared.learn(allocation.states.map {
                 Shell64State(tool: $0.tool, shell: $0.shell, angle: $0.angle,
