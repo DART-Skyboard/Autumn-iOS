@@ -70,6 +70,15 @@ public struct AppShellView: View {
                 if appNav.showAgents { AgentsOverlay() }
                 if appNav.showPalette { PaletteEditorOverlay() }
                 if appNav.showLatexCanvas { LatexCanvasOverlay() }
+
+                // Right-side tab windows (MIST/STAR/SHARD/SYS) sit on a
+                // layer ABOVE chat/app like the left side. The keyboard
+                // must not push up or hide them: this layer ignores the
+                // keyboard safe area, so the user can type with the
+                // keyboard open and still use the menu.
+                ModuleOverlayHost()
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .zIndex(50)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -267,8 +276,6 @@ public struct AppShellView: View {
                 .padding(.bottom, 8)
             }
 
-            // Drawers sit on the 3D scene only — never cover Ask Autumn / the keyboard.
-            ModuleOverlayHost()
 
             if appNav.showHUDTools {
                 HUDToolsPanel()
