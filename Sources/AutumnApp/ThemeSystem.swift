@@ -195,11 +195,21 @@ public struct AutumnPaletteUI: Codable, Equatable {
     public var blur: Double
     public var style: Style
     public var angle: Double
+    /// Theme-card surface opacities (%): buttons, pop/slide panels,
+    /// Ash Canvas layer (more transparent), Ash buttons (opaque).
+    public var buttonOpacity: Double
+    public var panelOpacity: Double
+    public var ashOpacity: Double
+    public var ashButtonOpacity: Double
 
     public init(on: Bool = true, surface: String, surface2: String, button: String, button2: String, glow: String, border: String,
-                opacity: Double = 72, blur: Double = 16, style: Style = .gradient, angle: Double = 135) {
+                opacity: Double = 72, blur: Double = 16, style: Style = .gradient, angle: Double = 135,
+                buttonOpacity: Double = 90, panelOpacity: Double = 78,
+                ashOpacity: Double = 58, ashButtonOpacity: Double = 94) {
         self.on = on; self.surface = surface; self.surface2 = surface2; self.button = button; self.button2 = button2
         self.glow = glow; self.border = border; self.opacity = opacity; self.blur = blur; self.style = style; self.angle = angle
+        self.buttonOpacity = buttonOpacity; self.panelOpacity = panelOpacity
+        self.ashOpacity = ashOpacity; self.ashButtonOpacity = ashButtonOpacity
         clamp()
     }
 
@@ -210,7 +220,7 @@ public struct AutumnPaletteUI: Codable, Equatable {
                         glow: HexColor.normalized(accent) ?? "#7ecfff", border: HexColor.normalized(accent) ?? "#7ecfff")
     }
 
-    private enum CodingKeys: String, CodingKey { case on, surface, surface2, button, button2, glow, border, opacity, blur, style, angle }
+    private enum CodingKeys: String, CodingKey { case on, surface, surface2, button, button2, glow, border, opacity, blur, style, angle, buttonOpacity, panelOpacity, ashOpacity, ashButtonOpacity }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AutumnPaletteUI.defaults(bg1: "#05070d", bg2: "#14203a", accent: "#7ecfff")
@@ -225,6 +235,10 @@ public struct AutumnPaletteUI: Codable, Equatable {
         blur = ((try? c.decodeIfPresent(Double.self, forKey: .blur)) ?? nil) ?? d.blur
         style = ((try? c.decodeIfPresent(Style.self, forKey: .style)) ?? nil) ?? .gradient
         angle = ((try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? nil) ?? d.angle
+        buttonOpacity = ((try? c.decodeIfPresent(Double.self, forKey: .buttonOpacity)) ?? nil) ?? d.buttonOpacity
+        panelOpacity = ((try? c.decodeIfPresent(Double.self, forKey: .panelOpacity)) ?? nil) ?? d.panelOpacity
+        ashOpacity = ((try? c.decodeIfPresent(Double.self, forKey: .ashOpacity)) ?? nil) ?? d.ashOpacity
+        ashButtonOpacity = ((try? c.decodeIfPresent(Double.self, forKey: .ashButtonOpacity)) ?? nil) ?? d.ashButtonOpacity
         clamp()
     }
 
@@ -233,12 +247,17 @@ public struct AutumnPaletteUI: Codable, Equatable {
         blur = min(40, max(0, blur.isFinite ? blur : 16))
         let a = angle.isFinite ? angle.truncatingRemainder(dividingBy: 360) : 135
         angle = a < 0 ? a + 360 : a
+        buttonOpacity = min(100, max(30, buttonOpacity.isFinite ? buttonOpacity : 90))
+        panelOpacity = min(100, max(15, panelOpacity.isFinite ? panelOpacity : 78))
+        ashOpacity = min(100, max(10, ashOpacity.isFinite ? ashOpacity : 58))
+        ashButtonOpacity = min(100, max(40, ashButtonOpacity.isFinite ? ashButtonOpacity : 94))
     }
 
     /// 0.15 … 1.0
-    public var alpha: Double { opacity / 100 }
-    /// Buttons sit slightly more solid than panels (web: opacity + 8 %).
-    public var buttonAlpha: Double { min(1, alpha + 0.08) }
+    public var alpha: Double { panelOpacity / 100 }
+    public var buttonAlpha: Double { buttonOpacity / 100 }
+    public var ashAlpha: Double { ashOpacity / 100 }
+    public var ashButtonAlpha: Double { ashButtonOpacity / 100 }
     public var isGradient: Bool { style == .gradient }
 
     /// CSS-style angle → SwiftUI start/end points.
@@ -257,6 +276,8 @@ public struct AutumnPaletteUI: Codable, Equatable {
         return LinearGradient(colors: [first, second], startPoint: startPoint, endPoint: endPoint)
     }
     public var surfaceFill: LinearGradient { fill(surface, surface2, alpha: alpha) }
+    public var ashFill: LinearGradient { fill(surface, surface2, alpha: ashAlpha) }
+    public var ashButtonFill: LinearGradient { fill(button, button2, alpha: ashButtonAlpha) }
     public var buttonFill: LinearGradient { fill(button, button2, alpha: buttonAlpha) }
     public var buttonFillActive: LinearGradient {
         fill(HexColor.mix(button, glow, 0.25), HexColor.mix(button2, glow, 0.15), alpha: min(1, buttonAlpha + 0.1))
