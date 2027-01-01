@@ -118,20 +118,32 @@ public struct StarOverlay: View {
     }
 
     private func sendStar() {
-        // TF152: was geometry + network broadcast only — never actually
-        // logged a card to the LOCAL archive, so a manually-sent star
-        // never showed up in the list at all, even though it visibly fired
-        // on the orb. The panel's own text says "messages pile here when
-        // Autumn sends one" — a button press is Autumn sending one just as
-        // much as an autonomous fire is, from what the person watching the
-        // archive can see, so it should log the same way.
-        let ok = sceneVM.fireAshStar(thought: "", toUids: nil, force: true)
-        thought = ""
-        status = ok ? "SPAWNED ON ORB" : "COOLING — STAR QUEUED ON ORB"
-        MISTModule.shared.emitAshStarPacket(thought: "", toUids: sceneVM.connectedUids, uid: authVM.sessionUID)
-        if ok {
-            AshStarArchive.push(AshStarCard(thought: "", color: "#00d4ff", from: "autumn", uid: authVM.sessionUID))
-            cards = AshStarArchive.load()
+        // A request, not a command: Autumn decides whether to send and
+        // who it goes to — anyone, a specific group, or everyone active
+        // in the realtime scene — from her journal thinking. The module
+        // auto-hides either way so the scene stays open and visible.
+        let live = sceneVM.connectedUids
+        Task { @MainActor in
+            var thoughtText = ""
+            if let raw = await AutumnGASClient.shared.ashread(path: AutumnConfig.journalPath) {
+                var seen = Set<String>()
+                thoughtText = AshStarThought.nextFromJournal(raw, seen: &seen)
+            }
+            let decision = AshStarDecision.decide(live: live, hasThought: !thoughtText.isEmpty)
+            if let targets = decision {
+                let ok = sceneVM.fireAshStar(thought: thoughtText, toUids: targets, force: true)
+                MISTModule.shared.emitAshStarPacket(thought: thoughtText, toUids: targets, uid: authVM.sessionUID)
+                if ok {
+                    AshStarArchive.push(AshStarCard(thought: thoughtText, color: "#00d4ff", from: "autumn", uid: authVM.sessionUID))
+                    cards = AshStarArchive.load()
+                }
+                status = "AUTUMN SENT IT"
+            } else {
+                status = "AUTUMN HELD IT THIS TIME"
+            }
+            thought = ""
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if appNav.rightTab == .star { appNav.rightTab = .none }
         }
     }
 
@@ -176,6 +188,23 @@ public struct StarOverlay: View {
         guard !unsaved.isEmpty else { status = "NOTHING TO SAVE"; return }
         for c in unsaved { await saveOne(c) }
         status = "SAVED ALL \(unsaved.count) VIA GAS"
+    }
+}
+
+/// Autumn's own call on a star request: nil = she holds it; otherwise
+/// the target set — one person, a group, or everyone active. A real
+/// journal thought goes to everyone; without one she may still send,
+/// to a narrower circle, or not at all.
+enum AshStarDecision {
+    static func decide(live: [String], hasThought: Bool) -> [String]? {
+        if live.isEmpty { return [] } // solo: star still spawns on the orb
+        if hasThought { return live }
+        switch Int.random(in: 0..<4) {
+        case 0: return nil // she decides not this time
+        case 1: return [live.randomElement()].compactMap { $0 }
+        case 2: return Array(live.shuffled().prefix(max(1, live.count / 2)))
+        default: return live
+        }
     }
 }
 

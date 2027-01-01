@@ -354,6 +354,11 @@ public struct ShardOverlay: View {
             )
         }
         status = starred.isEmpty ? "SENT ON ORB (NO CONTACTS SELECTED)" : "SENT TO \(starred.count) CONTACTS"
+        // Auto-hide: scene stays open/processing, shard visible travelling.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if appNav.rightTab == .shard { appNav.rightTab = .none }
+        }
     }
 
     private func loadContacts() async {

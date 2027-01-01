@@ -76,6 +76,7 @@ public struct MISTOverlay: View {
                                 mist.emitSolve(uid: authVM.sessionUID, slot: difficulty - 1) // web SLOT 0 ★ / 1 ♥ / 2 ◈
                                 sceneVM.emitMist(slot: difficulty - 1)
                                 status = cubeVM.animatedSolve ? "SIGMA WALK" : "SIGMA REMAINDER"
+                                hideModuleSoon()
                             } else if var m = maze, let sol = MazeEngine.solveMaze(m) {
                                 dragPath = sol
                                 m.solved = true
@@ -84,6 +85,7 @@ public struct MISTOverlay: View {
                                 mist.emitSolve(uid: authVM.sessionUID, slot: difficulty - 1) // web SLOT 0 ★ / 1 ♥ / 2 ◈
                                 sceneVM.emitMist(slot: difficulty - 1)
                                 status = "✓ PATH"
+                                hideModuleSoon()
                             }
                         }
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -238,6 +240,17 @@ public struct MISTOverlay: View {
             status = "✓ WELL DONE"
             mist.emitSolve(uid: authVM.sessionUID, slot: difficulty - 1) // web SLOT 0 ★ / 1 ♥ / 2 ◈
             sceneVM.emitMist(slot: difficulty - 1)
+            hideModuleSoon()
+        }
+    }
+
+    /// Module window auto-hides on completion so the realtime scene —
+    /// which stays mounted and processing in the shell — is fully
+    /// visible while the level shapes spawn and travel.
+    private func hideModuleSoon() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if appNav.rightTab == .mist { appNav.rightTab = .none }
         }
     }
 }
