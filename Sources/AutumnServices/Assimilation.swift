@@ -309,7 +309,7 @@ public enum Assimilation {
             }
             return (out.joined(separator: " "), got, nil, nil, nil, pack?.id)
 
-        case .followup, .greeting:
+        case .followup, .greeting, .instruction:
             return nil
         }
     }
