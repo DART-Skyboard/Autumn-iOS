@@ -38,6 +38,18 @@ public final class MISTModule: ObservableObject {
         public var intensity: Float
         public var timestamp: Date
         public var isAsh: Bool
+        /// Source attribution: who, web vs iOS, friend/stranger/admin.
+        public var platform: String = "web"
+        public var relation: String = "stranger"
+        public var attribution: String {
+            "\(uid) · \(platform) · \(relation)"
+        }
+    }
+    public static func relation(uid: String, localUid: String) -> String {
+        if uid == "dartsolarpunk" { return "admin" }
+        if uid.isEmpty || uid.lowercased().contains("guest") { return "guest" }
+        if uid == localUid { return "friend" }
+        return "stranger"
     }
 
     private init() {
@@ -188,7 +200,7 @@ public final class MISTModule: ObservableObject {
             }
             let deviceUid = uid.isEmpty ? nodeId : uid
             let isAsh = nodeId.lowercased() == "autumn" || deviceUid.lowercased() == "autumn" || (node["type"] as? String) == "ash"
-            return MISTSignal(
+            var sig = MISTSignal(
                 id: nodeId,
                 uid: deviceUid,
                 position: SIMD3<Float>(0, 0, 0),
@@ -196,6 +208,11 @@ public final class MISTModule: ObservableObject {
                 timestamp: Date(timeIntervalSince1970: tsMs / 1000),
                 isAsh: isAsh
             )
+            sig.platform = (node["platform"] as? String)
+                ?? ((node["node"] as? [String: Any])?["platform"] as? String)
+                ?? "web"
+            sig.relation = Self.relation(uid: deviceUid, localUid: localUid)
+            return sig
         }
     }
 

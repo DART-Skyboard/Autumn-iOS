@@ -529,7 +529,7 @@ public final class BRPNSceneViewModel: ObservableObject {
 
     /// Web `_makeSessionGroup` — keyed by session id (sid), never by account uid alone.
     /// `uid` is optional label/metadata (color hash); skip only this device's localSid.
-    public func addRemoteNode(sid: String, uid: String = "", emotion: String = "neutral") {
+    public func addRemoteNode(sid: String, uid: String = "", emotion: String = "neutral", attribution: String = "") {
         if sid.isEmpty || sid == localSid { return }
         if sessionGroupNodes[sid] != nil { return }
         // Node-cap HUD: drop oldest live orbs so weaker devices stay fluid (per session node).
@@ -584,6 +584,26 @@ public final class BRPNSceneViewModel: ObservableObject {
             sid: sid, shells: miniShells, sig: sig.holder, recv: recv,
             h: uidHash(colorKey), resonance: patternScore(localSid, sid)
         ))
+        if !attribution.isEmpty {
+            // Source attribution label above the presence node:
+            // who · web/iOS · friend/stranger/admin.
+            let text = SCNText(string: attribution, extrusionDepth: 0.01)
+            text.font = UIFont.monospacedSystemFont(ofSize: 0.09, weight: .medium)
+            text.flatness = 0.2
+            let tm = SCNMaterial()
+            tm.diffuse.contents = UIColor.white
+            tm.emission.contents = UIColor.white
+            tm.lightingModel = .constant
+            text.materials = [tm]
+            let label = SCNNode(geometry: text)
+            let (minB, maxB) = text.boundingBox
+            label.pivot = SCNMatrix4MakeTranslation(
+                (minB.x + maxB.x) / 2, minB.y, 0)
+            label.position = SCNVector3(0, miniR[0] + 0.12, 0)
+            label.constraints = [SCNBillboardConstraint()]
+            label.name = "attribution"
+            group.addChildNode(label)
+        }
         group.position = SCNVector3(pos.x, pos.y, pos.z)
         group.isHidden = !liveFeedEnabled
         scene.rootNode.addChildNode(group)
@@ -1149,7 +1169,7 @@ public final class BRPNSceneViewModel: ObservableObject {
             for sig in signals {
                 if sig.id == localSid { continue }
                 if sessionGroupNodes[sig.id] == nil {
-                    addRemoteNode(sid: sig.id, uid: sig.uid, emotion: sig.isAsh ? "inspiring" : "neutral")
+                    addRemoteNode(sid: sig.id, uid: sig.uid, emotion: sig.isAsh ? "inspiring" : "neutral", attribution: sig.attribution)
                 } else {
                     sessionGroupNodes[sig.id]?.isHidden = false
                 }
