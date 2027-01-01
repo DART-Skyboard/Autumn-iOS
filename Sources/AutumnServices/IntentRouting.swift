@@ -968,6 +968,9 @@ public enum IntentRouter {
             of: #"Core Cognition is (?:frozen )?True\.?\s*"#, with: "",
             options: [.regularExpression, .caseInsensitive])
         for pattern in [
+            #"\s*What should [^?.!]{1,60} become next\?"#,
+            #"\s*[^?.!]*\b(turns|opens|grows) through [^?.!]*answers with[^?.!]*[.!?]"#,
+            #"\s*[^?.!]*pairing is where the new shape starts\."#,
             #"(?m)^I read that as:.*\n?"#,
             #"(?m)^Sources used:.*$"#,
             #"(?m)^◈.*$"#,

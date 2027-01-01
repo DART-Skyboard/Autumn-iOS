@@ -46,8 +46,8 @@ enum BRPNShaderFX {
     _output.color.rgb = _output.color.rgb * (1.15 + fxB * fxLineGain);
     """
 
-    static func makeLuminous(_ m: SCNMaterial?, rimPower: Float = 2.2, rimGain: Float = 1.6,
-                             energyGain: Float = 0.9, energyFreq: Float = 6.0) {
+    static func makeLuminous(_ m: SCNMaterial?, rimPower: Float = 2.2, rimGain: Float = 0.55,
+                             energyGain: Float = 0.3, energyFreq: Float = 6.0) {
         guard let m else { return }
         var mods = m.shaderModifiers ?? [:]
         mods[.fragment] = luminousFragment
@@ -58,7 +58,7 @@ enum BRPNShaderFX {
         m.setValue(NSNumber(value: energyFreq), forKey: "fxEnergyFreq")
     }
 
-    static func makeEnergyLine(_ m: SCNMaterial?, gain: Float = 0.8, freq: Float = 5.0) {
+    static func makeEnergyLine(_ m: SCNMaterial?, gain: Float = 0.3, freq: Float = 5.0) {
         guard let m else { return }
         var mods = m.shaderModifiers ?? [:]
         mods[.fragment] = energyLineFragment
@@ -68,15 +68,15 @@ enum BRPNShaderFX {
     }
 
     /// Wireframe + luminous material for FX meshes (opacity driven by node.opacity).
-    static func glowWire(_ color: UIColor, rimGain: Float = 1.4) -> SCNMaterial {
+    static func glowWire(_ color: UIColor, rimGain: Float = 0.5) -> SCNMaterial {
         let m = ThreeJSGeometry.wireMat(color, opacity: 1)
-        makeLuminous(m, rimPower: 2.0, rimGain: rimGain, energyGain: 0.6, energyFreq: 9.0)
+        makeLuminous(m, rimPower: 2.0, rimGain: rimGain, energyGain: 0.25, energyFreq: 9.0)
         return m
     }
 
     static func glowLine(_ color: UIColor) -> SCNMaterial {
         let m = ThreeJSGeometry.wireMat(color, opacity: 1)
-        makeEnergyLine(m, gain: 0.7, freq: 6.0)
+        makeEnergyLine(m, gain: 0.3, freq: 6.0)
         return m
     }
 
@@ -90,27 +90,33 @@ enum BRPNShaderFX {
     float3 fxV = normalize(_surface.view);
     float fxFres = pow(1.0 - clamp(abs(dot(fxN, fxV)), 0.0, 1.0), 2.2);
     float3 fxL = normalize(float3(0.6, 0.8, 0.7));
-    float fxWrap = pow(clamp((dot(fxN, fxL) + 0.65) / 1.65, 0.0, 1.0), 2.0);
-    float fxBack = pow(clamp(dot(fxV, -fxL) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+    float fxWrap = pow(clamp((dot(fxN, fxL) + 0.35) / 1.35, 0.0, 1.0), 2.4);
+    float fxBack = pow(clamp(dot(fxV, -fxL) * 0.5 + 0.5, 0.0, 1.0), 4.0);
     float fxFlow = pow(0.5 + 0.5 * sin((_surface.position.y * 7.0
         + _surface.position.x * 4.0) - scn_frame.time * 2.2), 6.0);
     float3 fxIri = 0.5 + 0.5 * cos(6.2831 * (fxFres * 0.7 + fxHue
         + _surface.position.y * 0.12 + float3(0.0, 0.33, 0.67)));
-    _output.color.rgb = _output.color.rgb * (0.35 + fxWrap * 1.1)
-        + fxIri * fxFres * 0.85 + _output.color.rgb * fxBack * 0.6
-        + _output.color.rgb * fxFlow * 0.55;
+    float3 fxCol = _output.color.rgb * (0.12 + fxWrap * 0.38)
+        + fxIri * fxFres * 0.28 + _output.color.rgb * fxBack * 0.16
+        + _output.color.rgb * fxFlow * 0.18;
+    // ACES-ish tone map + saturation + highlight clamp: never white.
+    fxCol = fxCol * (2.51 * fxCol + 0.03) / (fxCol * (2.43 * fxCol + 0.59) + 0.14);
+    float fxLum = dot(fxCol, float3(0.299, 0.587, 0.114));
+    _output.color.rgb = clamp(mix(float3(fxLum), fxCol, 1.35), 0.0, 0.82);
     """
 
-    static func liquid(_ color: UIColor, opacity: CGFloat = 0.85,
+    static func liquid(_ color: UIColor, opacity: CGFloat = 0.55,
                        hue: Float = 0) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = color
-        m.metalness.contents = 0.9
-        m.roughness.contents = 0.15
-        m.emission.contents = color
-        m.isDoubleSided = true
-        m.blendMode = .add
+        m.metalness.contents = 0.55
+        m.roughness.contents = 0.38
+        var lr: CGFloat = 0, lg: CGFloat = 0, lb: CGFloat = 0, la: CGFloat = 0
+        color.getRed(&lr, green: &lg, blue: &lb, alpha: &la)
+        m.emission.contents = UIColor(red: lr * 0.22, green: lg * 0.22, blue: lb * 0.22, alpha: 1)
+        m.isDoubleSided = false
+        m.blendMode = .alpha
         m.writesToDepthBuffer = false
         m.transparency = opacity
         m.shaderModifiers = [.fragment: liquidFragment]
@@ -131,7 +137,7 @@ enum BRPNShaderFX {
         m.isDoubleSided = true
         m.blendMode = .alpha
         m.writesToDepthBuffer = false
-        makeLuminous(m, rimPower: 1.8, rimGain: 1.2, energyGain: 0.35, energyFreq: 12.0)
+        makeLuminous(m, rimPower: 1.8, rimGain: 0.45, energyGain: 0.15, energyFreq: 12.0)
         return m
     }
 }

@@ -144,7 +144,8 @@ struct BRPNSceneKitView: UIViewRepresentable {
         v.autoenablesDefaultLighting = false
         v.backgroundColor = .clear
         v.isOpaque = false
-        v.antialiasingMode = .multisampling4X
+        v.antialiasingMode = .multisampling2X
+        v.preferredFramesPerSecond = 30 // perf budget
         v.rendersContinuously = true
         v.delegate = context.coordinator
 

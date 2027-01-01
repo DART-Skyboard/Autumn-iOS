@@ -607,7 +607,7 @@ public final class LeatrMindMapScene {
 
             let size: CGFloat = node.depth == 0 ? 0.055 : max(0.014, 0.032 - CGFloat(node.depth) * 0.003)
             let geo = ThreeJSGeometry.icosahedron(radius: Float(size), detail: 0)
-            geo.materials = [BRPNShaderFX.liquid(depthColor(node.depth), opacity: 0.9, hue: Float(node.depth) * 0.16)] // liquid neurons
+            geo.materials = [BRPNShaderFX.liquid(depthColor(node.depth), opacity: 0.55, hue: Float(node.depth) * 0.16)] // liquid neurons
             let mesh = SCNNode(geometry: geo)
             mesh.name = "mindmap_node_\(node.id)"
             group.addChildNode(mesh)
@@ -627,14 +627,14 @@ public final class LeatrMindMapScene {
             // Hidden spheres are cheap for SceneKit to cull, so this is
             // fine even across all 246 nodes.
             let glow = SCNNode()
-            for (layerScale, layerOpacity) in [(3.5, 0.5), (6.0, 0.24), (9.0, 0.1)] {
+            for (layerScale, layerOpacity) in [(3.5, 0.22)] { // perf: one glow layer
                 let sphere = SCNSphere(radius: size * CGFloat(layerScale))
-                sphere.segmentCount = 10
+                sphere.segmentCount = 6
                 let mat = SCNMaterial()
                 mat.lightingModel = .constant
                 mat.diffuse.contents = UIColor.clear
                 mat.emission.contents = depthColor(node.depth)
-                mat.blendMode = .add
+                mat.blendMode = .alpha
                 mat.writesToDepthBuffer = false
                 mat.transparency = layerOpacity
                 sphere.materials = [mat]
@@ -664,7 +664,7 @@ public final class LeatrMindMapScene {
         let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
         let length = CGFloat(sqrt(dx*dx + dy*dy + dz*dz))
         let cyl = SCNCylinder(radius: radius, height: max(length, 0.0001))
-        cyl.radialSegmentCount = 6
+        cyl.radialSegmentCount = 4
         cyl.materials = [BRPNShaderFX.liquid(color, opacity: opacity)] // liquid stems
         let node = SCNNode(geometry: cyl)
         // Cylinders are built along Y by default — orient and place at the midpoint.

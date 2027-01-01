@@ -2,6 +2,7 @@ import SwiftUI
 import SceneKit
 import simd
 import Combine
+import QuartzCore
 import LEATRCore
 import AutumnServices
 
@@ -22,7 +23,7 @@ public final class BRPNSceneViewModel: ObservableObject {
     @Published public var isSolving = false
     /// Web NODES HUD steps 10/50/100/300/1200/2e6. User-orb default 300 (Justin).
     /// Web `_mantisNodeMax` JS default is 100 (radar contacts); user orbs use this cap.
-    @Published public var mantisNodeMax: Int = 300
+    @Published public var mantisNodeMax: Int = 120 // perf budget (was 300)
     /// LIVE FEED — hide/show remote live-user buoyancy orbs. Persist (web has no toggle).
     @Published public var liveFeedEnabled: Bool = UserDefaults.standard.object(forKey: AutumnSettingsSync.liveFeedKey) as? Bool ?? true {
         didSet {
@@ -226,10 +227,10 @@ public final class BRPNSceneViewModel: ObservableObject {
         // subsurface liquid-metal orb layer, interacting (counter-
         // rotation, breathing, colour bleed via hue offset).
         for (i, radius) in shellRadii.enumerated() {
-            let orb = SCNSphere(radius: CGFloat(radius))
-            orb.segmentCount = 40
+            let orb = SCNSphere(radius: CGFloat(radius * 0.78)) // smaller orb
+            orb.segmentCount = 24
             orb.materials = [BRPNShaderFX.liquid(
-                shellColors[i], opacity: CGFloat(0.16 + Float(i) * 0.07),
+                shellColors[i], opacity: CGFloat(0.10 + Float(i) * 0.04),
                 hue: Float(i) * 0.33)]
             let node = SCNNode(geometry: orb)
             node.name = "liquid-shell-\(i)"
@@ -243,27 +244,27 @@ public final class BRPNSceneViewModel: ObservableObject {
             scene.rootNode.addChildNode(node)
         }
         // Session cube: transparent liquid cube around the maze core.
-        let cubeGeo = SCNBox(width: 1.15, height: 1.15, length: 1.15,
+        let cubeGeo = SCNBox(width: 0.9, height: 0.9, length: 0.9,
                              chamferRadius: 0.06)
         cubeGeo.materials = [BRPNShaderFX.liquid(
-            ThreeJSGeometry.hex(0x66e0ff), opacity: 0.20, hue: 0.5)]
+            ThreeJSGeometry.hex(0x66e0ff), opacity: 0.12, hue: 0.5)]
         let cubeNode = SCNNode(geometry: cubeGeo)
         cubeNode.name = "liquid-session-cube"
         cubeNode.runAction(SCNAction.repeatForever(
             SCNAction.rotateBy(x: 0.6, y: .pi * 2, z: 0, duration: 28)))
         scene.rootNode.addChildNode(cubeNode)
         // Audio waveform ring + shell-to-shell signal pulses.
-        for i in 0..<48 {
-            let ang = Float(i) / 48 * .pi * 2
+        for i in 0..<24 {
+            let ang = Float(i) / 24 * .pi * 2
             let seg = SCNSphere(radius: 0.02)
             seg.segmentCount = 6
             seg.materials = [BRPNShaderFX.liquid(
-                ThreeJSGeometry.hex(0xffd959), opacity: 0.9,
-                hue: Float(i) / 48)]
+                ThreeJSGeometry.hex(0xffd959), opacity: 0.45,
+                hue: Float(i) / 24)]
             let n = SCNNode(geometry: seg)
-            n.position = SCNVector3(cos(ang) * 2.08,
+            n.position = SCNVector3(cos(ang) * 1.62,
                                     sin(Float(i) * 0.9) * 0.08,
-                                    sin(ang) * 2.08)
+                                    sin(ang) * 1.62)
             n.name = "liquid-waveform"
             n.runAction(SCNAction.repeatForever(SCNAction.sequence([
                 SCNAction.moveBy(x: 0, y: 0.09, z: 0,
@@ -272,13 +273,13 @@ public final class BRPNSceneViewModel: ObservableObject {
                                  duration: 0.5 + Double(i % 7) * 0.07)])))
             scene.rootNode.addChildNode(n)
         }
-        for c in 0..<12 {
-            let ang = Float(c) / 12 * .pi * 2
+        for c in 0..<6 {
+            let ang = Float(c) / 6 * .pi * 2
             let pulseGeo = SCNSphere(radius: 0.035)
-            pulseGeo.segmentCount = 10
+            pulseGeo.segmentCount = 6
             pulseGeo.materials = [BRPNShaderFX.liquid(
-                shellColors[(c + 1) % 3], opacity: 0.95,
-                hue: Float(c) / 12)]
+                shellColors[(c + 1) % 3], opacity: 0.6,
+                hue: Float(c) / 6)]
             let pulse = SCNNode(geometry: pulseGeo)
             pulse.name = "liquid-signal-pulse"
             let from = SCNVector3(cos(ang) * 0.9, -0.4, sin(ang) * 0.9)
@@ -306,10 +307,10 @@ public final class BRPNSceneViewModel: ObservableObject {
         // SDF fluid orb (sparse raymarching metaballs, liquid-metal):
         // occupancy skipping via SDF bound, adaptive step budget in
         // shader (28 steps), billboard plane — light on phone GPU.
-        let sdfPlane = SCNPlane(width: 1.4, height: 1.4)
+        let sdfPlane = SCNPlane(width: 1.12, height: 1.12)
         let sdfMat = SCNMaterial()
         sdfMat.isDoubleSided = true
-        sdfMat.blendMode = .add
+        sdfMat.blendMode = .alpha
         sdfMat.writesToDepthBuffer = false
         sdfMat.lightingModel = .constant
         sdfMat.diffuse.contents = UIColor.clear
@@ -326,7 +327,7 @@ public final class BRPNSceneViewModel: ObservableObject {
         float orbDist = 0.0;
         float orbHit = 0.0;
         float3 orbP = orbRO;
-        for (int i = 0; i < 32; i++) {
+        for (int i = 0; i < 20; i++) { // raymarch budget
             orbP = orbRO + orbRD * orbDist;
             float d = 1e5;
             for (int j = 0; j < 5; j++) {
@@ -376,15 +377,18 @@ public final class BRPNSceneViewModel: ObservableObject {
             float fres = pow(1.0 - clamp(dot(orbN, orbV), 0.0, 1.0), 3.0);
             float3 refl = reflect(-orbV, orbN);
             float envMix = clamp(refl.y * 0.5 + 0.5, 0.0, 1.0);
-            float3 env = mix(float3(0.02, 0.35, 0.45),
-                             float3(1.0, 0.85, 0.4), envMix);
-            float3 base = mix(float3(0.0, 0.75, 0.9),
-                              float3(0.9, 0.95, 1.0), fres);
+            float3 env = mix(float3(0.01, 0.16, 0.22),
+                             float3(0.55, 0.42, 0.18), envMix);
+            float3 base = mix(float3(0.0, 0.42, 0.55),
+                              float3(0.45, 0.55, 0.65), fres);
             float3 lightDir = normalize(float3(0.5, 0.8, 0.6));
             float spec = pow(clamp(dot(refl, lightDir), 0.0, 1.0), 48.0);
-            float3 col = base * 0.35 + env * (0.25 + fres * 0.9)
-                + float3(1.0) * spec;
-            _output.color = float4(col, 0.9);
+            float3 col = base * 0.3 + env * (0.12 + fres * 0.4)
+                + float3(0.6) * spec;
+            col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);
+            float lum = dot(col, float3(0.299, 0.587, 0.114));
+            col = clamp(mix(float3(lum), col, 1.4), 0.0, 0.8);
+            _output.color = float4(col, 0.85);
         }
         """]
         sdfPlane.materials = [sdfMat]
@@ -402,7 +406,7 @@ public final class BRPNSceneViewModel: ObservableObject {
 
         // Orbital particles — JS: 30 × SphereGeometry(0.025,4,4) r=0.55+rand*1.45
         var pdata: [(r: Float, spd: Float, off: Float, yOff: Float)] = []
-        for i in 0..<30 {
+        for i in 0..<18 {
             let pg = SCNSphere(radius: 0.025)
             pg.segmentCount = 4
             pg.materials = [ThreeJSGeometry.basicMat(shellColors[i % 3], opacity: 0.7)]
@@ -1533,6 +1537,10 @@ final class BRPNAnimator {
     var rotY: Float = 0
     var orbFrame = 0
     var shellPulse: Float = 0
+    // Frame watchdog: quality 2..0, degrade hard, never freeze UI.
+    var quality = 2
+    private var lastTickTime: TimeInterval = 0
+    private var frameMsEMA: Double = 16
     var acInfluence: (geo: Float, mar: Float, aero: Float)? = nil
     var acShellBoost: [Float] = [0, 0, 0]
     var orbThinking = false
@@ -1567,6 +1575,15 @@ final class BRPNAnimator {
     }
 
     func tick() {
+        let nowT = CACurrentMediaTime()
+        if lastTickTime > 0 {
+            frameMsEMA = frameMsEMA * 0.85 + (nowT - lastTickTime) * 1000 * 0.15
+            if orbFrame % 30 == 0 {
+                if frameMsEMA > 30 && quality > 0 { quality -= 1 }
+                else if frameMsEMA < 17 && quality < 2 { quality += 1 }
+            }
+        }
+        lastTickTime = nowT
         orbFrame = (orbFrame + 1) % 1_000_000
         let f = Float(orbFrame)
         let isThinking = orbThinking
@@ -1752,8 +1769,12 @@ final class BRPNAnimator {
         mantis = keep
         mantisLock.unlock()
 
-        fx.tick(frame: orbFrame, thinking: isThinking, activity: min(1, shellPulse / 3))
-        shell64.tick()
+        // Watchdog tiers: heavy FX at 1/2, 1/3 rate when degraded.
+        let fxSkip = quality == 0 ? 3 : (quality == 1 ? 2 : 1)
+        if orbFrame % fxSkip == 0 {
+            fx.tick(frame: orbFrame, thinking: isThinking, activity: min(1, shellPulse / 3))
+            shell64.tick()
+        }
 
         shellPulse *= 0.994
 
