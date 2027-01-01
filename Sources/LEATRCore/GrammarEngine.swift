@@ -374,7 +374,7 @@ public actor GrammarEngine {
         // reply text itself.
         if tokens.contains(where: { $0.role == "greeting" }) {
             let name = LEATRIdentity.displayName
-            return "Hello. I am \(name). Core Cognition is True. How shall we work the maze?"
+            return "Hello. I am \(name). How are you doing today?"
         }
         if lower.contains("who are you") || lower.contains("what are you") || lower.contains("your name") {
             return "\(LEATRIdentity.displayName). Lead Edge Ash Tree Reflex. Twenty-five natural orders, seven tools, three BRPN shells. I journal through GAS into leatr-ash. I do not mix users."
@@ -442,25 +442,14 @@ public actor GrammarEngine {
         // learned") -- grammatically incoherent because token-role filtering
         // isn't sentence reconstruction. Using a cleaned version of what was
         // actually said reads far more naturally, even unparsed.
-        let topic = cleanedEcho(raw)
-
-        // General fallback — acknowledge what was actually said in plain
-        // language. No shell/buoyancy vocabulary here; that's journaled
-        // separately (journalInner, below) for her own internal record.
-        var reply: String
+        // General fallback: conversational, never an echo of the
+        // prompt ("Got it — <prompt>." removed; reference acknowledge
+        // templates carried the same echo, so they are not used here).
+        let reply: String
         if lower.contains("?") {
-            if !topic.isEmpty {
-                let template = reference?.acknowledgeTemplates["question"]?.randomElement()
-                    ?? "On {topic} — tell me a bit more and I'll work through it with you."
-                reply = template.replacingOccurrences(of: "{topic}", with: topic)
-            } else {
-                reply = reference?.acknowledgeTemplates["questionEmpty"]?.randomElement() ?? "Go ahead, I'm listening."
-            }
-        } else if !topic.isEmpty {
-            let template = reference?.acknowledgeTemplates["statement"]?.randomElement() ?? "Got it — {topic}."
-            reply = template.replacingOccurrences(of: "{topic}", with: topic)
+            reply = "That is a good question. Tell me a little more about what you mean, and we will work through it together."
         } else {
-            reply = reference?.acknowledgeTemplates["statementEmpty"]?.randomElement() ?? "I hear you."
+            reply = "I hear you. Tell me more about that."
         }
         // TF119: removed the "Picking up where we left off" appendage entirely
         // — its firing condition (prior message text != current message text)

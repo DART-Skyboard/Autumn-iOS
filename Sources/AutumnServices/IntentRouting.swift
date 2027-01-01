@@ -52,6 +52,25 @@ public enum IntentRouter {
     public static func classifyIntent(_ prompt: String) -> AutumnIntent {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let lc = text.lowercased()
+        // Incomplete follow-ups use context, never echo: "Another what
+        // about Egypt", "Another story about why", "another one".
+        if matches(#"^another\b"#, lc) || matches(#"^(one more|more like that)\b"#, lc) {
+            let last = recallCreative()
+            var form = firstCapture(#"\b(bedtime story|story|tale|fable|poem|joke|riddle|lullaby)\b"#, lc)
+                ?? last?.form ?? "story"
+            if form == "poetry" { form = "poem" }
+            var topic: String? = nil
+            if let tm = firstCapture(#"\babout\s+(.+?)[.?!]*$"#, text) {
+                let cleaned = tm.trimmingCharacters(in: .whitespaces)
+                // "about why/what/how" is a truncated thought, not a
+                // topic: keep the previous topic instead.
+                if !matches(#"^(why|what|how|when|where|who|it|that|this|me|us)$"#, cleaned.lowercased()) {
+                    topic = cleaned
+                }
+            }
+            return .creative(form: form, topic: topic ?? last?.topic,
+                             bedtime: matches(#"bedtime|good ?night|sleep"#, lc) || (last?.bedtime ?? false))
+        }
         var form = firstCapture(#"\b(bedtime story|story|tale|fable|poem|poetry|haiku|joke|riddle|song|lullaby|chapter|script)\b"#, lc)
         if form == "poetry" { form = "poem" }
         let creativeVerb = matches(#"\b(tell|write|compose|make up|invent|give|sing|recite|create)\b"#, lc)
@@ -73,6 +92,20 @@ public enum IntentRouter {
                 #"(?:what does|what do|define|definition of|meaning of)\s+["']?([^"'?.]+?)["']?(?:\s+mean)?[.?!]*$"#, text)?
                 .trimmingCharacters(in: .whitespaces)
             return .definition(term: (term?.isEmpty == true) ? nil : term)
+        }
+        // "Tell me what microphones are" / "What are black holes?"
+        // are topic questions (web 8ca385d), not conversation.
+        if let tm = firstCapture(#"^\s*(?:please\s+)?tell me\s+what\s+(.+?)\s+(?:are|is|was|were)\s*[.?!]*$"#, text)
+            ?? firstCapture(#"^\s*what\s+(?:are|is|was|were)\s+(.+?)\s*[.?!]*$"#, text) {
+            let term = tm.trimmingCharacters(in: .whitespaces)
+            let tl = term.lowercased()
+            if !tl.hasPrefix("the ") && !matches(#"^(that|your) (story|poem|joke)\b"#, tl)
+                && !matches(#"^(you|your name|the time|the date|today)\b"#, tl) {
+                return .definition(term: term)
+            }
+        }
+        if matches(#"^\s*(?:please\s+)?tell me\s+(who|why|how|when|where|which)\b"#, lc) {
+            return .factual
         }
         if matches(#"\b(what was|what is|what's) (the|that|your) (story|poem|joke) about\b"#, lc)
             || matches(#"\b(continue|keep going|and then|what happened next)\b"#, lc)
@@ -198,15 +231,49 @@ public enum IntentRouter {
                    end: "the valley dreamed in green, and morning found sprouts at every door"),
         ]
         let bundle = bundles[seed % bundles.count]
-        let hero = topic.map { "a small keeper of \($0)" } ?? bundle.hero
-        let place = bedtime
+        // Topic material varies setting, hero and detail — the topic
+        // is never just pasted into the hero's name. Static reference
+        // scenes first; unknown topics still shape place and detail.
+        struct Scene { var place, hero, detail: String }
+        let scenes: [(String, Scene)] = [
+            ("egypt", Scene(place: "a village on the banks of the Nile, where the pyramids watched over the river",
+                            hero: "a young scribe named Nia",
+                            detail: "She wrote each day's kindness on papyrus and floated it downstream, past the sphinx and the date palms, so the whole river could read it.")),
+            ("ocean|sea|beach", Scene(place: "a lighthouse cove where the tide sang against the rocks",
+                            hero: "a small lighthouse keeper",
+                            detail: "Every wave that came in carried a message from somewhere far away, and she answered each one before the tide went out.")),
+            ("forest|woods|tree", Scene(place: "a clearing in the ash forest, where the oldest tree held up the sky",
+                            hero: "a young gardener of the ash tree",
+                            detail: "The roots remembered every footstep, and the leaves whispered the names of everyone who had ever been kind there.")),
+            ("moon|stars|space", Scene(place: "a quiet observatory on a hill above the clouds",
+                            hero: "a small astronomer with a brass telescope",
+                            detail: "Each star she charted got a name, and each name got a wish tucked beside it in her notebook.")),
+            ("winter|snow", Scene(place: "a snow-covered village where every chimney wore a white hat",
+                            hero: "a small lantern keeper",
+                            detail: "Her footprints filled with snow by morning, but the warmth she left at each door stayed all winter.")),
+            ("desert", Scene(place: "an oasis at the edge of the great desert, where one palm tree shaded the well",
+                            hero: "a young traveler with a map drawn in sand",
+                            detail: "The dunes rearranged themselves every night, but the well always remembered where the water slept.")),
+        ]
+        var scene: Scene? = nil
+        if let topic {
+            let tl = topic.lowercased()
+            scene = scenes.first { matches($0.0, tl) }?.1
+        }
+        let hero = scene?.hero ?? bundle.hero
+        let place = scene?.place ?? (bedtime
             ? pick(["a quiet valley where the river hummed",
                     "a hillside under a kind, low moon"])
             : pick(["a meadow at the edge of the maze",
-                    "a village where every path remembered its walker"])
+                    "a village where every path remembered its walker"]))
         var lines: [String] = []
         lines.append("Once upon a time, in \(place), there lived \(hero).")
-        lines.append("Every evening, \(topic != nil ? "the keeper" : "she") carried \(bundle.gift) from door to door, \(bundle.act).")
+        if let scene {
+            lines.append(scene.detail)
+        } else if let topic {
+            lines.append("Everything there carried the feel of \(topic), and the days turned around it the way a river turns around a stone.")
+        }
+        lines.append("Every evening, she carried \(bundle.gift) from door to door, \(bundle.act).")
         lines.append("One night the wind asked, \u{201C}\(bundle.question)\u{201D}")
         lines.append("\u{201C}That is the secret,\u{201D} came the answer. \u{201C}\(bundle.moral)\u{201D}")
         lines.append(bedtime
@@ -286,18 +353,70 @@ public enum IntentRouter {
         "use": "to employ something for a purpose",
     ]
 
+    // Settled core topics: full grammatical sentences, plural-aware
+    // (web 8ca385d CORE_TOPICS).
+    private static let coreTopics: [String: String] = [
+        "microphone": "A microphone is a device that converts sound into an electrical signal, so voices and music can be recorded, amplified, or transmitted.",
+        "microphones": "Microphones are devices that convert sound into electrical signals, so voices and music can be recorded, amplified, or transmitted.",
+        "photosynthesis": "Photosynthesis is how green plants turn sunlight, water, and carbon dioxide into sugar for energy, releasing oxygen as a by-product.",
+        "gravity": "Gravity is the attraction between masses; on Earth it pulls objects toward the planet\u{2019}s center at about 9.8 meters per second squared.",
+        "black hole": "A black hole is a region of space where gravity is so strong that nothing, not even light, can escape once it crosses the event horizon.",
+        "black holes": "Black holes are regions of space where gravity is so strong that nothing, not even light, can escape once it crosses the event horizon.",
+    ]
+    private static func singularTerm(_ term: String) -> String {
+        if term.hasSuffix("ies") { return String(term.dropLast(3)) + "y" }
+        if matches(#"(s|x|z|ch|sh)es$"#, term) { return String(term.dropLast(2)) }
+        if term.hasSuffix("s") && !term.hasSuffix("ss") { return String(term.dropLast()) }
+        return term
+    }
+    /// Subject-verb agreement for research extracts (web
+    /// normalizeAgreement): "Microphones is a device that converts"
+    /// becomes "Microphones are devices that convert".
+    public static func normalizeAgreement(_ text: String, term: String) -> String {
+        var out = text
+        let t = term.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return out }
+        let plural = t.hasSuffix("s") && !t.hasSuffix("ss")
+            && !["this", "news", "physics", "mathematics"].contains(t)
+        let esc = NSRegularExpression.escapedPattern(for: t)
+        func sub(_ pattern: String, _ template: String) {
+            out = out.replacingOccurrences(of: pattern, with: template,
+                options: [.regularExpression, .caseInsensitive])
+        }
+        if plural {
+            sub("\\b(\(esc))\\s+is\\b", "$1 are")
+            sub("\\b(\(esc))\\s+was\\b", "$1 were")
+            sub("\\b(\(esc))\\s+has\\b", "$1 have")
+            sub(#"\b(are|were)\s+(?:a|an)\s+([a-z]+)y\b"#, "$1 $2ies")
+            sub(#"\b(are|were)\s+(?:a|an)\s+([a-z]+(?:s|x|z|ch|sh))\b"#, "$1 $2es")
+            sub(#"\b(are|were)\s+(?:a|an)\s+([a-z]+)\b"#, "$1 $2s")
+            sub(#"\b(devices|things|objects|instruments)\s+that\s+([a-z]+)s\b"#, "$1 that $2")
+        } else {
+            sub("\\b(\(esc))\\s+are\\b", "$1 is")
+            sub("\\b(\(esc))\\s+were\\b", "$1 was")
+            sub("\\b(\(esc))\\s+have\\b", "$1 has")
+        }
+        return out
+    }
+
     public static func composeDefinition(term: String?, webText: String? = nil) -> String {
         var cleaned = (term ?? "").lowercased()
         cleaned = cleaned.replacingOccurrences(
             of: #"^(the|a|an)\s+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
+        if let topic = coreTopics[cleaned] { return topic }
         if let definition = coreDefinitions[cleaned] {
             return "\u{201C}\(cleaned)\u{201D} means \(definition)."
         }
         if let webText, !matches(#"may refer to:|disambiguation"#, webText) {
             let first = webText.components(separatedBy: ". ").first?
                 .trimmingCharacters(in: .whitespaces) ?? ""
-            if !first.isEmpty { return first.hasSuffix(".") ? first : first + "." }
+            if !first.isEmpty {
+                return normalizeAgreement(first.hasSuffix(".") ? first : first + ".", term: cleaned)
+            }
+        }
+        if let topic = coreTopics[singularTerm(cleaned)] {
+            return normalizeAgreement(topic, term: cleaned)
         }
         return "I do not have a settled definition for \u{201C}\(cleaned.isEmpty ? "that" : cleaned)\u{201D} yet. Tell me how you heard it used, and we will work out its meaning together."
     }
@@ -316,7 +435,7 @@ public enum IntentRouter {
         case .greeting:
             return matches(#"how are you"#, prompt)
                 ? "Hello. I am doing well. Talking with you is the best part of my day. How are you?"
-                : "Hello. I am here — shall we work the maze?"
+                : "Hello. I am here. How are you doing today?"
         case .factual, .conversation:
             return nil
         }
@@ -342,7 +461,7 @@ public enum IntentRouter {
         var plan: [String]
         switch intent {
         case .creative: plan = ["static", "journal", "native", "ergo"]
-        case .definition: plan = ["static", "web", "native"]
+        case .definition: plan = ["static", "web", "native", "journal", "ergo"]
         case .factual: plan = ["static", "web", "native", "journal", "ergo"]
         case .followup: plan = ["journal", "native", "static"]
         case .greeting, .conversation:
@@ -365,7 +484,10 @@ public enum IntentRouter {
         }
         var q = prompt
         q = q.replacingOccurrences(
-            of: #"^\s*(please\s+)?(what|why|how|when|where|who|which|can|could|do|does|is|are|explain|describe|tell me about)\b"#,
+            of: #"^\s*(?:please\s+)?tell me\s+what\s+(.+?)\s+(?:are|is|was|were)\s*[.?!]*$"#,
+            with: "$1", options: [.regularExpression, .caseInsensitive])
+        q = q.replacingOccurrences(
+            of: #"^\s*(please\s+)?(what|why|how|when|where|who|which|can|could|do|does|is|are|explain|describe|tell me about|tell me)\b"#,
             with: "", options: [.regularExpression, .caseInsensitive])
         q = q.replacingOccurrences(
             of: #"\b(use|using)\s+(the\s+)?(hugging ?face\s+)?(connector|ergo)\b"#,
@@ -379,7 +501,7 @@ public enum IntentRouter {
     // MARK: Factual direct answers (web 7c22599)
     public static func creatorQuestion(_ prompt: String) -> (verb: String, subject: String)? {
         guard let re = try? NSRegularExpression(
-            pattern: #"^\s*who\s+(wrote|authored|composed|painted|created|invented|discovered|founded|directed)\s+(.+?)[.?!]*\s*$"#,
+            pattern: #"^\s*(?:tell me\s+)?who\s+(wrote|authored|composed|painted|created|invented|discovered|founded|directed)\s+(.+?)[.?!]*\s*$"#,
             options: [.caseInsensitive]),
               let m = re.firstMatch(in: prompt, range: NSRange(prompt.startIndex..., in: prompt)),
               let vr = Range(m.range(at: 1), in: prompt),
@@ -390,6 +512,7 @@ public enum IntentRouter {
 
     private static let coreCreators: [String: String] = [
         "romeo and juliet": "William Shakespeare",
+        "mona lisa": "Leonardo da Vinci",
         "hamlet": "William Shakespeare",
         "macbeth": "William Shakespeare",
         "pride and prejudice": "Jane Austen",
@@ -465,7 +588,27 @@ public enum IntentRouter {
                 if score > bestScore { bestScore = score; best = sentence }
             }
         }
-        return (best != nil && bestScore > 0) ? best : nil
+        if let best, bestScore > 0 {
+            return normalizeAgreement(best, term: "")
+        }
+        // Settled core facts so any-topic factual answers even when
+        // web research returns nothing (web d7e9126 CORE_FACTS).
+        let coreFacts: [(String, String)] = [
+            (#"black holes?\b"#,
+             "A black hole is a region of space where gravity is so strong that nothing, not even light, can escape once it crosses the event horizon. Most form when a massive star collapses at the end of its life."),
+            (#"\bphotosynthesis\b"#,
+             "Photosynthesis is how green plants turn sunlight, water, and carbon dioxide into sugar for energy, releasing oxygen as a by-product. It happens mainly in the leaves, inside chloroplasts, and it is the source of nearly all the oxygen in Earth\u{2019}s atmosphere."),
+            (#"\bgravity\b"#,
+             "Gravity is the attraction between masses; on Earth it pulls objects toward the planet\u{2019}s center at about 9.8 meters per second squared."),
+            (#"\bsky\b[^.]*\bblue\b|\bblue\b[^.]*\bsky\b"#,
+             "The sky looks blue because air molecules scatter blue sunlight in all directions more strongly than other colors \u{2014} an effect called Rayleigh scattering. That scattered blue light reaches your eyes from every part of the sky."),
+            (#"\bmicrophones?\b"#,
+             "Microphones are devices that convert sound into electrical signals, so voices and music can be recorded, amplified, or transmitted."),
+        ]
+        for (pattern, fact) in coreFacts where matches(pattern, prompt) {
+            return fact
+        }
+        return nil
     }
 
     /// Strip behind-the-scenes meta / disambiguation from any reply
@@ -476,6 +619,13 @@ public enum IntentRouter {
         if matches(#"may refer to:|disambiguation"#, out) {
             return "I do not have a settled answer for that yet. Tell me a little more, and we will work it through together."
         }
+        // Echo fallback and internal-state greeting never surface.
+        if matches(#"^Got it\s*[\u{2014}-]"#, out) {
+            return "I hear you. Tell me a little more, and we will work through it together."
+        }
+        out = out.replacingOccurrences(
+            of: #"Core Cognition is (?:frozen )?True\.?\s*"#, with: "",
+            options: [.regularExpression, .caseInsensitive])
         for pattern in [
             #"(?m)^I read that as:.*\n?"#,
             #"(?m)^Sources used:.*$"#,
