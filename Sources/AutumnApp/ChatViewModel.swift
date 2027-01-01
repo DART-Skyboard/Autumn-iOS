@@ -52,6 +52,23 @@ public final class ChatViewModel: ObservableObject {
         let overlap = heard.filter { spokenSet.contains($0) }.count
         return Double(overlap) / Double(heard.count) >= 0.6
     }
+    /// Strip a leading echo fragment (her last spoken words bleeding
+    /// into the start of a real user utterance, e.g. "Concerned I
+    /// know build me...") so only the user's words dispatch.
+    private func stripEchoPrefix(_ text: String) -> String {
+        let spoken = Set(lastSpokenText.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty })
+        guard !spoken.isEmpty else { return text }
+        var words = text.split(separator: " ").map(String.init)
+        var stripped = 0
+        while words.count > 2, stripped < 3,
+              spoken.contains(words[0].lowercased()
+                .trimmingCharacters(in: .punctuationCharacters)) {
+            words.removeFirst(); stripped += 1
+        }
+        return words.joined(separator: " ")
+    }
     private var lastVoiceSentText = ""
     private var lastVoiceSentAt: Date?
     /// Long-press context menu state: reply quote + edit-in-place target.
@@ -956,6 +973,7 @@ public final class ChatViewModel: ObservableObject {
                 // her own echo (word-overlap) is suppressed; user
                 // speech/barge-in always reaches the queue.
                 if self.isOwnEcho(text) { return }
+                let text = self.stripEchoPrefix(text)
                 self.liveTranscript = text
                 self.lastTranscriptChangeAt = Date()
                 if !text.isEmpty {

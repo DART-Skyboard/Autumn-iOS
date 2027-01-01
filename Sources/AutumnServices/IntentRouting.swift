@@ -596,21 +596,19 @@ public enum IntentRouter {
             parts.append("You are welcome \u{2014} \(e1) like that is never wasted.")
         }
         if parts.isEmpty {
-            let frames = [
-                "\(cap(focus)) \u{2014} with \(e1) beside it and \(e2) underneath, the whole shape of it changes.",
-                "Give \(focus) an honest hour and \(e1) becomes the thing itself, not the frame around it.",
-                "\(cap(focus)) and \(e1) belong in the same breath: one names the moment, the other decides what it means.",
-                "Where \(focus) is concerned, \(e1) is never decoration \u{2014} it is the mechanism, and \(e2) is the proof.",
-            ]
-            parts.append(frames[h % frames.count])
+            // Point-blank generation from the prompt's own words.
+            // No prescriptive formula, no repeated frame.
+            let words = kws.isEmpty ? expand : kws
+            let verbs = ["moves", "gathers", "opens", "holds", "turns", "grows"]
+            let rest = Array(words.dropFirst().prefix(3))
+            parts.append("\(cap(words[0])) \(verbs[h % verbs.count]) through \(rest.isEmpty ? e1 : rest.joined(separator: ", ")), and \(e1) answers with \(e2).")
+            if rest.count > 1 {
+                parts.append("\(cap(rest[0])) next to \(rest[1]) \u{2014} that pairing is where the new shape starts.")
+            }
         }
         if theme.id != "thanks" {
-            let asks = [
-                "What does \(focus) look like from where you stand?",
-                "Where does \(focus) touch your \(e1)?",
-                "What part of \(focus) matters most to you right now?",
-            ]
-            parts.append(asks[h % asks.count])
+            let words = kws.isEmpty ? expand : kws
+            parts.append("What should \(words.last ?? focus) become next?")
         }
         return parts.joined(separator: " ")
     }
