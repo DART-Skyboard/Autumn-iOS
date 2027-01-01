@@ -38,18 +38,18 @@ public struct ShardOverlay: View {
                 // Contacts list taller so more than four names show (valour was clipped).
                 let pad: CGFloat = 12
                 let innerW = max(80, geo.size.width - pad * 2)
-                let chrome: CGFloat = 214
-                // TF111: was 260 — contacts list felt short and didn't comfortably
-                // reach its own last row without extra scrolling; giving it more of
-                // the available height (the canvas shrinks to compensate, via
-                // canvasBudget below) makes more contacts visible per screen and the
-                // scrollable range less cramped.
-                let contactsFloor: CGFloat = 340
-                let canvasBudget = max(90, geo.size.height - chrome - contactsFloor)
+                // Canvas is the module's main surface: it gets the larger
+                // share of height at a proper near-square aspect, controls
+                // stay compact below it, contacts take the remainder and
+                // scroll. (Was: 0.58 aspect cap + 340pt contacts floor,
+                // which squashed the textile into a letterbox strip.)
+                let chrome: CGFloat = 168
+                let contactsFloor: CGFloat = 200
+                let canvasBudget = max(160, geo.size.height - chrome - contactsFloor)
                 let canvasW = innerW
-                let canvasH = min(canvasBudget, canvasW * 0.58)
+                let canvasH = min(canvasBudget, canvasW * 0.92)
                 let leftover = max(contactsFloor, geo.size.height - chrome - canvasH)
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Build a textile, pick contacts, send along plasma curves.")
                         .font(.system(size: 11))
                         .foregroundColor(.white.opacity(0.7))

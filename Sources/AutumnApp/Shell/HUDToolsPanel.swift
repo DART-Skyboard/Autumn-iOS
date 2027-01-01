@@ -32,7 +32,6 @@ struct HUDToolsPanel: View {
                 .tracking(2)
                 .foregroundColor(chrome.accent.opacity(0.45))
             tool("CALC", key: .calc)
-            tool("MUSIC", key: .music)
             Button { appNav.showMathSolver = true; appNav.showHUDTools = false } label: { row("MATH SOLVER") }
             Button { appNav.showAgents = true; appNav.showHUDTools = false } label: { row("AGENTS") }
             Button { appNav.showPalette = true; appNav.showHUDTools = false } label: { row("PALETTES") }

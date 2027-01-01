@@ -65,11 +65,7 @@ public struct AppShellView: View {
                 if appNav.showAdmin, circuit.allows(authVM) { AdminDrawerView().transition(.move(edge: .leading)) }
                 if appNav.showMantis { studioWrap { MantisNavWebView() } }
                 if appNav.showRadar { MantisRadarOverlayCard() }
-                // TF140: MUSIC is a frosted overlay now (matching Admin's
-                // visual style), not a full-screen StudioHostView wrap —
-                // handled as its own sibling condition, excluded below.
-                if appNav.studio == .music { MusicOverlayView() }
-                if let studio = appNav.studio, studio != .music { StudioHostView(kind: studio) }
+                if let studio = appNav.studio { StudioHostView(kind: studio) }
                 if appNav.showMathSolver { MathSolverOverlay() }
                 if appNav.showAgents { AgentsOverlay() }
                 if appNav.showPalette { PaletteEditorOverlay() }
@@ -611,7 +607,7 @@ public final class AppNavigation: ObservableObject {
     /// Match web admin chrome: DATA / ASH / FEED / MSG.
     public enum AdminTab: String, CaseIterable { case data = "DATA", ash = "ASH", messages = "MESSAGES", analytics = "ANALYTICS", agents = "AGENTS" }
     public enum StudioKind: String, Identifiable {
-        case arcForge, worldStudio, nate, movement, help, privacy, arcLake, arcEdge, calc, emoMap, alc, mathSolver, latexCanvas, music
+        case arcForge, worldStudio, nate, movement, help, privacy, arcLake, arcEdge, calc, emoMap, alc, mathSolver, latexCanvas
         public var id: String { rawValue }
         public var title: String {
             switch self {
@@ -628,7 +624,6 @@ public final class AppNavigation: ObservableObject {
             case .alc: return "ALC · AFTERLIFE CROSSING"
             case .mathSolver: return "MATH SOLVER"
             case .latexCanvas: return "LATEX CANVAS"
-            case .music: return "MUSIC"
             }
         }
     }

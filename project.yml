@@ -101,7 +101,6 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         NSPhotoLibraryUsageDescription: Attach photos and videos from your library to chat with Autumn
         NSMicrophoneUsageDescription: Voice input for AI conversation with Autumn
-        NSAppleMusicUsageDescription: Play music from your Apple Music library and catalog while you work with Autumn
         NSSpeechRecognitionUsageDescription: Transcribe voice messages for the LEATR pipeline
         NSLocationWhenInUseUsageDescription: Used for Mantis Radar live ADS-B around you and contextual BRPN mapping
         NSContactsUsageDescription: Optional - connect with MIST session peers

@@ -76,25 +76,6 @@ public struct LeftHUDView: View {
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .moduleFrost(stroke: Color(hex: "#a050ff").opacity(appNav.studio == .alc ? 0.7 : 0.35), fill: appNav.studio == .alc ? 0.14 : 0.08)
             }
-            // TF138: standalone MUSIC button — was also only reachable buried
-            // inside the Tools panel before, same as NAV. Presents the
-            // existing MusicPanel (StudioKind.music) directly.
-            Button {
-                appNav.showRadar = false
-                appNav.showMantis = false
-                appNav.studio = .music
-            } label: {
-                HStack(spacing: 4) {
-                    Text("🎵").font(.system(size: 10))
-                    Text("MUSIC")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundColor(Color(hex: "#ff5fa8"))
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .moduleFrost(stroke: Color(hex: "#ff5fa8").opacity(appNav.studio == .music ? 0.7 : 0.35), fill: appNav.studio == .music ? 0.14 : 0.08)
-            }
             if circuit.allows(authVM) {
                 Button {
                     appNav.showAdmin.toggle()
@@ -118,7 +99,7 @@ public struct LeftHUDView: View {
         } else {
             // TF143: was a plain VStack(spacing: 8) with no alignment,
             // which defaults to .center — since each button has a
-            // different width (GEO FOUNDATION vs MUSIC vs ADMIN), center
+            // different width (GEO FOUNDATION vs ADMIN), center
             // alignment put every button's *leading* edge at a different
             // horizontal position, reading as staggered rather than
             // aligned. .leading fixes every button's left edge to the
