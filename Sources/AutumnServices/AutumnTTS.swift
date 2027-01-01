@@ -1,6 +1,10 @@
 import AVFoundation
 import LEATRCore
 
+public extension Notification.Name {
+    static let autumnVisemePulse = Notification.Name("autumn.visemePulse")
+}
+
 /// AutumnTTS — Text-to-speech for Autumn iOS
 /// Uses Apple's neural AVSpeechSynthesizer with best available voice
 /// Falls back gracefully across iOS versions
@@ -197,6 +201,20 @@ public final class AutumnTTS: NSObject, AVSpeechSynthesizerDelegate, @unchecked 
     // MARK: - Delegate
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
         didStart utterance: AVSpeechUtterance) { onSpeakingStart?() }
+    /// Viseme-like pulse per spoken word: vowel openness drives orb
+    /// deformation amplitude, synced to TTS word boundaries.
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+        willSpeakRangeOfSpeechString characterRange: NSRange,
+        utterance: AVSpeechUtterance) {
+        let word = (utterance.speechString as NSString)
+            .substring(with: characterRange).lowercased()
+        let vowels = word.filter { "aeiou".contains($0) }.count
+        let openness = word.isEmpty ? 0.3
+            : min(1.0, Double(vowels) / Double(max(1, word.count)) * 2.2)
+        NotificationCenter.default.post(
+            name: .autumnVisemePulse, object: nil,
+            userInfo: ["openness": openness, "word": word])
+    }
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
         didFinish utterance: AVSpeechUtterance) {
         endSessionIfIdle()

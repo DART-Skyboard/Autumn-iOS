@@ -158,6 +158,17 @@ public final class BRPNSceneViewModel: ObservableObject {
         }
         didSetupScene = true
         applyMindMapVisibility() // merged Ash Tree in BRPN scene
+        NotificationCenter.default.addObserver(
+            forName: .autumnVisemePulse, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            let openness = (note.userInfo?["openness"] as? Double) ?? 0.4
+            let scale = Float(1.0 + openness * 0.35)
+            self.coreNode?.runAction(SCNAction.sequence([
+                SCNAction.scale(to: CGFloat(scale), duration: 0.07),
+                SCNAction.scale(to: 1.0, duration: 0.16)]))
+            self.pulseShells(Float(openness) * 0.5)
+        }
         Self.shared = self
         scene.background.contents = UIColor.clear
 
