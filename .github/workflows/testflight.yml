@@ -137,6 +137,7 @@ jobs:
           # Automatic signing tries to find Development cert first — fails on CI
           PP_UUID_FINAL="${PROFILE_UUID:-d5e965c9-84bd-4151-9157-785629bc3d1f}"
           echo "Signing with profile UUID: $PP_UUID_FINAL"
+          set -o pipefail
           xcodebuild archive \
             -project Autumn.xcodeproj \
             -scheme AutumnApp \
@@ -145,7 +146,11 @@ jobs:
             -archivePath "$RUNNER_TEMP/Autumn.xcarchive" \
             DEVELOPMENT_TEAM=L7AHWS9Q6V \
             OTHER_CODE_SIGN_FLAGS="--keychain $RUNNER_TEMP/signing.keychain-db" \
-            
+            2>&1 | tee "$RUNNER_TEMP/archive.log" | tail -50 || {
+              grep -E "error:|BUILD FAILED" "$RUNNER_TEMP/archive.log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+              exit 65
+            }
+
           ls -la "$RUNNER_TEMP/Autumn.xcarchive" || (echo "Archive missing!" && exit 1)
           ls -la "$RUNNER_TEMP/Autumn.xcarchive"
 
