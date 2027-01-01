@@ -148,10 +148,8 @@ struct BRPNSceneKitView: UIViewRepresentable {
         v.rendersContinuously = true
         v.delegate = context.coordinator
 
-        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
-        v.addGestureRecognizer(pan)
-        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinch(_:)))
-        v.addGestureRecognizer(pinch)
+        // No user manipulation/orbit/drag: purely neural-network-
+        // logic-driven display. Activity drives the scene.
         return v
     }
 
