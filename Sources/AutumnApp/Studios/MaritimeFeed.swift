@@ -113,7 +113,7 @@ public final class MaritimeFeed: ObservableObject {
                 // nothing: key invalid/rejected or env not set on
                 // the relay host. Admin: check AISSTREAM_API_KEY
                 // in Render env for leatr-ash, then redeploy.
-                status = "AIS relay up, upstream silent (0) — admin: check AISSTREAM_API_KEY on relay"
+                status = "AIS upstream silent (0) — admin: free key at aisstream.io (GitHub sign-in → Account → create key), set AISSTREAM_API_KEY in Render leatr-ash Environment, redeploy"
             } else {
                 status = "AIS \(relayStatus.uppercased()) (\(vessels.count))"
             }
