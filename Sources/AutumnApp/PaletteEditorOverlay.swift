@@ -185,7 +185,7 @@ struct PaletteEditorOverlay: View {
 
     @ViewBuilder
     private func uiShadingSection(chrome: AutumnTheme) -> some View {
-        section("UI SHADING")
+        section("THEME CARD — OPACITY, GRADIENT + ALL SURFACES")
         HStack(spacing: 8) {
             chip("THEME DEFAULT", on: !ui.on, accent: chrome.accent) { ui.on = false; touchedToggle() }
             chip("CUSTOM", on: ui.on, accent: chrome.accent) { ui.on = true; touchedToggle() }
@@ -221,6 +221,11 @@ struct PaletteEditorOverlay: View {
             subsection("UI TRANSPARENCY")
             sliderRow("OPACITY", value: uiBinding(\.opacity), range: 15...100, unit: "%", accent: chrome.accent)
             sliderRow("BLUR", value: uiBinding(\.blur), range: 0...40, unit: "", accent: chrome.accent)
+            subsection("BUTTONS · POP-OUT / SLIDE-OUT PANELS · ASH CANVAS")
+            sliderRow("BUTTONS", value: uiBinding(\.buttonOpacity), range: 30...100, unit: "%", accent: chrome.accent)
+            sliderRow("PANELS", value: uiBinding(\.panelOpacity), range: 15...100, unit: "%", accent: chrome.accent)
+            sliderRow("ASH LAYER", value: uiBinding(\.ashOpacity), range: 10...100, unit: "%", accent: chrome.accent)
+            sliderRow("ASH BUTTONS", value: uiBinding(\.ashButtonOpacity), range: 40...100, unit: "%", accent: chrome.accent)
 
             uiDemo
             Button("↺ RESET UI TO PALETTE") {
