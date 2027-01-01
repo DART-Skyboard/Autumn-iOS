@@ -410,6 +410,80 @@ public final class ChatViewModel: ObservableObject {
     private var audioEngine = AVAudioEngine()
     private var backgroundStopObserver: NSObjectProtocol?
 
+    // MARK: — VAD (voice activity detection)
+    // Fixes "mic picks up at the slightest sound, then drops when voice
+    // stops": adaptive noise floor, hysteresis (separate on/off
+    // thresholds), brief-noise rejection, ~1s hangover before endpoint,
+    // and a raised threshold while TTS speaks (echo handling) so Autumn
+    // doesn't hear herself. Listening state stays stable through pauses.
+    @Published public var voiceActive = false
+    @Published public var liveTranscript = ""
+    private var noiseFloor: Float = 0.002
+    private var speechStartedAt: Date?
+    private var lastSpeechAt: Date?
+    private var endpointTimer: Timer?
+    private var lastTranscriptChangeAt: Date?
+
+    private func processAudioLevel(_ rms: Float) {
+        // Adapt noise floor slowly toward quiet levels only.
+        if rms < noiseFloor * 2 {
+            noiseFloor = noiseFloor * 0.95 + rms * 0.05
+            noiseFloor = max(0.0005, min(0.05, noiseFloor))
+        }
+        // Echo handling: while Autumn speaks, require much louder input
+        // (real barge-in) before treating it as user speech.
+        let echoBoost: Float = isSpeaking ? 6.0 : 1.0
+        let onThreshold = max(noiseFloor * 4, 0.012) * echoBoost
+        let offThreshold = max(noiseFloor * 2, 0.006) * echoBoost
+        let now = Date()
+        if !voiceActive && rms > onThreshold {
+            // Brief-noise rejection: require sustained level ~250ms.
+            if speechStartedAt == nil { speechStartedAt = now }
+            if let start = speechStartedAt, now.timeIntervalSince(start) >= 0.25 {
+                voiceActive = true
+                lastSpeechAt = now
+                if isSpeaking {
+                    // Genuine barge-in over TTS.
+                    tts.stop()
+                    isSpeaking = false
+                }
+            }
+        } else if voiceActive {
+            if rms > offThreshold {
+                lastSpeechAt = now
+            }
+            // Hangover: stay "in speech" ~1s after level drops.
+            if let last = lastSpeechAt, now.timeIntervalSince(last) > 1.0 {
+                voiceActive = false
+                speechStartedAt = nil
+                scheduleEndpoint()
+            }
+        } else if rms <= onThreshold {
+            speechStartedAt = nil
+        }
+    }
+
+    /// After hangover, if transcript is stable, send it (call mode) so the
+    /// loop is seamless: live transcript -> final to chat -> spoken reply.
+    private func scheduleEndpoint() {
+        endpointTimer?.invalidate()
+        endpointTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.callActive, !self.voiceActive else { return }
+                let text = self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return }
+                if let changed = self.lastTranscriptChangeAt,
+                   Date().timeIntervalSince(changed) < 0.5 {
+                    self.scheduleEndpoint()
+                    return
+                }
+                self.liveTranscript = ""
+                self.inputText = text
+                self.sendTapped()
+            }
+        }
+    }
+
     private func startListening() {
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             guard status == .authorized else { return }
@@ -436,8 +510,16 @@ public final class ChatViewModel: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         let node = audioEngine.inputNode
-        node.installTap(onBus: 0, bufferSize: 1024, format: node.outputFormat(forBus: 0)) { buf, _ in
+        node.installTap(onBus: 0, bufferSize: 1024, format: node.outputFormat(forBus: 0)) { [weak self] buf, _ in
             request.append(buf)
+            // RMS level for VAD.
+            guard let channel = buf.floatChannelData?[0] else { return }
+            let frames = Int(buf.frameLength)
+            guard frames > 0 else { return }
+            var sum: Float = 0
+            for i in 0..<frames { sum += channel[i] * channel[i] }
+            let rms = sqrt(sum / Float(frames))
+            DispatchQueue.main.async { self?.processAudioLevel(rms) }
         }
         do {
             try audioEngine.start()
@@ -448,8 +530,21 @@ public final class ChatViewModel: ObservableObject {
         }
         isListening = true
         recognitionTask = recognizer?.recognitionTask(with: request) { [weak self] result, _ in
-            if let text = result?.bestTranscription.formattedString {
-                DispatchQueue.main.async { self?.inputText = text }
+            guard let result else { return }
+            let text = result.bestTranscription.formattedString
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Live transcript visible in composer; VAD hangover sends
+                // the final in call mode. Echo guard: ignore transcripts
+                // that arrive while TTS speaks unless voice is active.
+                if self.isSpeaking && !self.voiceActive { return }
+                self.liveTranscript = text
+                self.inputText = text
+                self.lastTranscriptChangeAt = Date()
+                if result.isFinal && self.callActive && !text.isEmpty {
+                    self.liveTranscript = ""
+                    self.sendTapped()
+                }
             }
         }
     }
