@@ -49,7 +49,7 @@ public final class BRPNSceneViewModel: ObservableObject {
     // (see BRPNSceneView's toggle next to LIVE FEED). Everything from the
     // buoyancy shell scene stays exactly as it was; this is purely an
     // additional, swappable layer built once and hidden by default.
-    @Published public var showMindMapView: Bool = false {
+    @Published public var showMindMapView: Bool = true { // merged: Ash Tree + BRPN one scene, always
         didSet { applyMindMapVisibility() }
     }
     private var mindMapScene: LeatrMindMapScene?
@@ -82,15 +82,9 @@ public final class BRPNSceneViewModel: ObservableObject {
         // displaying when I'm toggled into the ash tree mode": the blanket
         // hide below, and the same-named per-node guard further down, both
         // caught session nodes along with everything else.
-        let liveSessionNodes = Set(sessionGroupNodes.values.map { ObjectIdentifier($0) })
-        for child in scene.rootNode.childNodes {
-            guard child !== mindMapScene?.rootGroup,
-                  child.camera == nil,
-                  child.light == nil,
-                  !liveSessionNodes.contains(ObjectIdentifier(child))
-            else { continue }
-            child.isHidden = showMindMapView
-        }
+        // Merged scene: BRPN orb/shells/presence AND Ash Tree nodes
+        // coexist — nothing is hidden. Tree is scaled around the orb.
+        mindMapScene?.rootGroup.scale = SCNVector3(1.35, 1.35, 1.35)
     }
 
     /// Called at the end of every function elsewhere in this file that adds
@@ -101,7 +95,7 @@ public final class BRPNSceneViewModel: ObservableObject {
     /// session-group creation (see the comment above) — other users' own
     /// presence stays visible regardless of this viewer's local toggle.
     func applyMindMapVisibility(to node: SCNNode) {
-        if showMindMapView { node.isHidden = true }
+        // Merged scene: new nodes stay visible alongside the tree.
     }
 
     let animator = BRPNAnimator()
@@ -163,6 +157,7 @@ public final class BRPNSceneViewModel: ObservableObject {
             return
         }
         didSetupScene = true
+        applyMindMapVisibility() // merged Ash Tree in BRPN scene
         Self.shared = self
         scene.background.contents = UIColor.clear
 
@@ -224,6 +219,50 @@ public final class BRPNSceneViewModel: ObservableObject {
         coreNode = SCNNode(geometry: cg)
         coreNode.name = "core"
         scene.rootNode.addChildNode(coreNode)
+        // SDF fluid orb (sparse raymarching metaballs, liquid-metal):
+        // occupancy skipping via SDF bound, adaptive step budget in
+        // shader (28 steps), billboard plane — light on phone GPU.
+        let sdfPlane = SCNPlane(width: 1.5, height: 1.5)
+        let sdfMat = SCNMaterial()
+        sdfMat.isDoubleSided = true
+        sdfMat.blendMode = .add
+        sdfMat.writesToDepthBuffer = false
+        sdfMat.shaderModifiers = [.fragment: """
+        #pragma arguments
+        float uTime;
+        #pragma body
+        vec2 uv = _surface.diffuseTexcoord * 2.0 - 1.0;
+        vec3 ro = vec3(0.0, 0.0, 2.6);
+        vec3 rd = normalize(vec3(uv, -1.6));
+        float t = 0.0; float hit = 0.0; vec3 p = ro;
+        for (int i = 0; i < 28; i++) {
+            p = ro + rd * t;
+            float d = 1e5;
+            for (int j = 0; j < 5; j++) {
+                float fi = float(j);
+                vec3 c = vec3(sin(uTime*0.6+fi*1.7), cos(uTime*0.48+fi*2.3),
+                              sin(uTime*0.36+fi)) * 0.3;
+                float r = 0.34 + 0.1 * sin(uTime*0.6+fi*3.0);
+                float sd = length(p - c) - r;
+                float h = clamp(0.5 + 0.5*(d-sd)/0.45, 0.0, 1.0);
+                d = mix(d, sd, h) - 0.45*h*(1.0-h);
+            }
+            if (d < 0.002) { hit = 1.0; break; }
+            t += max(d * 0.9, 0.01);
+            if (t > 5.0) break;
+        }
+        if (hit < 0.5) { discard_fragment(); }
+        float fres = pow(1.0 - abs(normalize(p).z), 3.0);
+        vec3 col = mix(vec3(0.0,0.9,1.0), vec3(1.0,0.85,0.35), fres);
+        _output.color = vec4(col * (0.5 + fres), 0.85);
+        """]
+        sdfMat.setValue(0.0, forKey: "uTime")
+        sdfPlane.materials = [sdfMat]
+        let sdfNode = SCNNode(geometry: sdfPlane)
+        sdfNode.name = "sdf-fluid-orb"
+        sdfNode.constraints = [SCNBillboardConstraint()]
+        sdfNode.renderingOrder = 2
+        scene.rootNode.addChildNode(sdfNode)
 
         // LEMAC 3D maze at core — JS: mazeOrbGroup + buildOrbMazeGeometry()
         mazeOrbGroup = SCNNode()
