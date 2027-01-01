@@ -180,7 +180,13 @@ public enum GrammarCorrector {
             changes.append("terminal punctuation")
         }
 
-        let note = (text != raw.trimmingCharacters(in: .whitespacesAndNewlines) && !changes.isEmpty)
+        // Web parity (correctionNoteWorthShowing): capitalisation /
+        // terminal punctuation alone is not a correction worth
+        // announcing ("Tell me a story" -> "Tell me a story.").
+        let substantive = changes.contains {
+            $0 != "capitalization" && $0 != "terminal punctuation"
+        }
+        let note = (text != raw.trimmingCharacters(in: .whitespacesAndNewlines) && substantive)
             ? "I read that as: \"\(text)\" (\(Array(Set(changes)).sorted().joined(separator: ", ")))" : nil
         return Result(text: text, note: note)
     }

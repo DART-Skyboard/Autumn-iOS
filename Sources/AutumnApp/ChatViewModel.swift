@@ -276,6 +276,38 @@ public final class ChatViewModel: ObservableObject {
             return
         }
 
+        // Intent routing (web classifyIntent parity): creative /
+        // follow-up / definition / greeting compose grammatical
+        // conversation locally — guest or signed-in alike, no
+        // disambiguation, correction note, meta, or cards. The
+        // interaction still allocates, learns, and journals.
+        let intent = IntentRouter.classifyIntent(allocation.correctedText)
+        if intent.composesLocally,
+           let reply = IntentRouter.composeLocalReply(
+               prompt: allocation.correctedText, intent: intent,
+               allocation: allocation) {
+            isThinking = true
+            sentienceState = .thinking
+            Shell64Socket.shared.learn(allocation.states)
+            JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+            if let insight = JournalCognition.shared.reflect() {
+                messages.append(ChatMessage(role: .assistant, content: insight, isInternal: true))
+            }
+            if debugLogEnabled {
+                messages.append(ChatMessage(role: .assistant,
+                    content: "Intent: \(intent.kind) — composed from grammar/journal/native shell64"
+                        + (ErgoConnector.shared.connected ? " + Ergo lookup material." : "."),
+                    isInternal: false))
+            }
+            let clean = IntentRouter.stripMeta(reply)
+            messages.append(ChatMessage(role: .assistant, content: clean))
+            isThinking = false
+            sentienceState = .idle
+            tts.speak(clean, emotion: currentEmotion)
+            autosaveIfNeeded()
+            return
+        }
+
         isThinking = true
         sentienceState = .reflexing
 
@@ -358,7 +390,8 @@ public final class ChatViewModel: ObservableObject {
         }
         // Grammatical conversation only in the bubble and in speech.
         // Sources/states/lookup labels go to the debug log (off by default).
-        let response = turn.reply
+        // stripMeta: disambiguation / correction-note / meta never surface.
+        let response = IntentRouter.stripMeta(turn.reply)
         if debugLogEnabled {
             messages.append(ChatMessage(role: .assistant,
                 content: "Sources used: " + sources.joined(separator: ", ")
