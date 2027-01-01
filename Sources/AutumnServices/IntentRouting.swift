@@ -96,14 +96,19 @@ public enum IntentRouter {
         var topic: String?
         var bedtime: Bool
         var text: String
+        var hero: String?
+        var gift: String?
+        var place: String?
         var ts: Double
     }
     private static let lastCreativeKey = "autumn.lastCreative.v1"
     private static var lastCreativeMemory: LastCreative?
 
-    private static func rememberCreative(form: String, topic: String?, bedtime: Bool, text: String) {
+    private static func rememberCreative(form: String, topic: String?, bedtime: Bool, text: String,
+                                         hero: String? = nil, gift: String? = nil, place: String? = nil) {
         let value = LastCreative(form: form, topic: topic, bedtime: bedtime,
-                                 text: text, ts: Date().timeIntervalSince1970)
+                                 text: text, hero: hero, gift: gift, place: place,
+                                 ts: Date().timeIntervalSince1970)
         lastCreativeMemory = value
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: lastCreativeKey)
@@ -136,78 +141,138 @@ public enum IntentRouter {
     public static func composeCreative(prompt: String, form: String,
                                        topic: String?, bedtime: Bool,
                                        allocation: Shell64Allocation? = nil) -> String {
-        let text = composeCreativeInner(prompt: prompt, form: form, topic: topic,
-                                        bedtime: bedtime, allocation: allocation)
-        rememberCreative(form: form, topic: topic, bedtime: bedtime, text: text)
-        return text
+        let built = composeCreativeInner(prompt: prompt, form: form, topic: topic,
+                                         bedtime: bedtime, allocation: allocation)
+        rememberCreative(form: form, topic: topic, bedtime: bedtime, text: built.text,
+                         hero: built.hero, gift: built.gift, place: built.place)
+        return built.text
     }
 
     private static func composeCreativeInner(prompt: String, form: String,
                                              topic: String?, bedtime: Bool,
-                                             allocation: Shell64Allocation?) -> String {
+                                             allocation: Shell64Allocation?)
+        -> (text: String, hero: String?, gift: String?, place: String?) {
         let seed = creativeSeed(prompt: prompt, allocation: allocation)
         func pick(_ arr: [String]) -> String { arr[seed % arr.count] }
         if form == "joke" {
-            return pick([
+            return (pick([
                 "Why did the little lantern go to school? To become a little brighter.",
                 "Why did the maze bring a pencil? In case it needed to draw a conclusion.",
                 "What did the moon say to the stars? You are all out standing in your field.",
-            ])
+            ]), nil, nil, nil)
         }
         if ["poem", "haiku", "lullaby", "song"].contains(form) {
             let subject = topic ?? "the quiet moon"
-            return "Soft light settles over \(subject),\n"
+            return ("Soft light settles over \(subject),\n"
                 + "and the evening learns to breathe slow.\n"
                 + "Every small worry folds its wings,\n"
-                + "and the night keeps what the heart lets go."
+                + "and the night keeps what the heart lets go.", nil, nil, nil)
         }
         if form == "riddle" {
-            return "I have a face but no eyes, hands but no arms, and I am always running. What am I? A clock."
+            return ("I have a face but no eyes, hands but no arms, and I am always running. What am I? A clock.", nil, nil, nil)
         }
         // Story / tale / fable / chapter / script: grammatical narrative
         // built on the requested topic (or her own world by default).
-        let hero = topic.map { "a small keeper of \($0)" }
-            ?? pick(["a little blue panther named Coral",
-                     "a small lantern keeper",
-                     "a young gardener of the ash tree"])
+        // Hero, gift, action and moral are one coherent bundle — a key
+        // unlocks doors, starlight is shared, seeds are planted; slots
+        // never mix semantics. (web 7c22599)
+        struct Bundle { var hero, gift, act, question, moral, end: String }
+        let bundles = [
+            Bundle(hero: "a little blue panther named Coral",
+                   gift: "a pocketful of warm starlight",
+                   act: "leaving a little of it wherever the dark felt too heavy",
+                   question: "Why do you give it away? You will have none left for yourself.",
+                   moral: "Light is the one thing that grows when you share it.",
+                   end: "everyone drifted off to sleep under a sky full of borrowed light"),
+            Bundle(hero: "a small lantern keeper",
+                   gift: "a lantern whose flame never shrank",
+                   act: "lighting each dark doorstep she passed",
+                   question: "Why do you stop at every door? Your flame will surely go out.",
+                   moral: "A flame shared is not a flame halved — it is a second lamp lit.",
+                   end: "every window in the valley glowed, and everyone slept without fear of the dark"),
+            Bundle(hero: "a young gardener of the ash tree",
+                   gift: "a pouch of silver seeds",
+                   act: "planting one wherever the ground felt bare",
+                   question: "Why do you bury your treasure? You will have none left for yourself.",
+                   moral: "A seed kept is only a seed. A seed given becomes a garden.",
+                   end: "the valley dreamed in green, and morning found sprouts at every door"),
+        ]
+        let bundle = bundles[seed % bundles.count]
+        let hero = topic.map { "a small keeper of \($0)" } ?? bundle.hero
         let place = bedtime
             ? pick(["a quiet valley where the river hummed",
                     "a hillside under a kind, low moon"])
             : pick(["a meadow at the edge of the maze",
                     "a village where every path remembered its walker"])
-        let gift = pick(["a pocketful of warm starlight",
-                         "a key that opened only kind doors",
-                         "a song that made heavy things light"])
         var lines: [String] = []
         lines.append("Once upon a time, in \(place), there lived \(hero).")
-        lines.append("Every evening, \(topic != nil ? "the keeper" : "she") carried \(gift) from door to door, leaving a little of it wherever the dark felt too heavy.")
-        lines.append("One night the wind asked, \u{201C}Why do you give it away? You will have none left for yourself.\u{201D}")
-        lines.append("\u{201C}That is the secret,\u{201D} came the answer. \u{201C}Light is the one thing that grows when you share it.\u{201D}")
+        lines.append("Every evening, \(topic != nil ? "the keeper" : "she") carried \(bundle.gift) from door to door, \(bundle.act).")
+        lines.append("One night the wind asked, \u{201C}\(bundle.question)\u{201D}")
+        lines.append("\u{201C}That is the secret,\u{201D} came the answer. \u{201C}\(bundle.moral)\u{201D}")
         lines.append(bedtime
-            ? "So the valley settled, the river slowed its song, and everyone drifted off to sleep under a sky full of borrowed light. The end."
+            ? "So the valley settled, the river slowed its song, and \(bundle.end). The end."
             : "And from that day on, no one in the valley was ever quite alone in the dark again. The end.")
-        return lines.joined(separator: " ")
+        return (lines.joined(separator: " "), hero, bundle.gift, place)
+    }
+
+    /// Recap/continue derive from the ACTUAL last story (stored
+    /// metadata first, text parse for older stored stories) — never a
+    /// canonical template hero. (web 7c22599)
+    private static func creativeParts(_ last: LastCreative) -> (hero: String?, gift: String?) {
+        var hero = last.hero
+        var gift = last.gift
+        if hero == nil {
+            hero = firstCapture(#"there lived\s+(.+?)\."#, last.text)
+                ?? firstCapture(#"Once upon a time[^.]*?,\s*(.+?)\s+(?:carried|walked|lived)\b"#, last.text)
+            hero = hero?.trimmingCharacters(in: .whitespaces)
+        }
+        if gift == nil {
+            gift = firstCapture(#"carried\s+(.+?)\s+from door to door"#, last.text)
+                ?? firstCapture(#"carried\s+(.+?)[.,]"#, last.text)
+            gift = gift?.trimmingCharacters(in: .whitespaces)
+        }
+        return (hero, gift)
     }
 
     public static func composeFollowup(prompt: String) -> String {
         let last = recallCreative()
         let lc = prompt.lowercased()
         if matches(#"continue|keep going|and then|what happened next"#, lc) {
-            if last != nil {
-                return "And so, a little later, the light they had shared came back to them — every door they had visited glowed softly in return, and nobody had to carry the dark alone. That is where the story rests for tonight."
+            if let last {
+                let parts = creativeParts(last)
+                let who = parts.hero.map {
+                    "the " + $0.replacingOccurrences(
+                        of: #"^(a|an|the)\s+"#, with: "",
+                        options: [.regularExpression, .caseInsensitive])
+                } ?? "they"
+                if let gift = parts.gift, matches("key", gift) {
+                    return "And so, a little later, every kind door \(who) had opened stood ajar with lamplight, and nobody had to knock in the dark alone. That is where the story rests for tonight."
+                }
+                if let gift = parts.gift, matches("seed", gift) {
+                    return "And so, a little later, green shoots rose where \(who) had walked, and the whole valley smelled of morning. That is where the story rests for tonight."
+                }
+                return "And so, a little later, the light \(who) had shared came back — every door visited glowed softly in return, and nobody had to carry the dark alone. That is where the story rests for tonight."
             }
             return "I do not have a story going yet. Shall I start one?"
         }
         if let last {
-            let about: String
-            if let topic = last.topic {
-                about = "about \(topic)"
-            } else if last.bedtime {
-                about = "about a little blue panther named Coral sharing warm starlight through a quiet valley, so everyone could sleep"
-            } else {
-                about = "about sharing light, because light grows when you share it"
+            let parts = creativeParts(last)
+            let formName = last.form.contains("bedtime")
+                ? last.form
+                : ((last.bedtime ? "bedtime " : "") + last.form)
+            if let hero = parts.hero {
+                var about = "about \(hero)"
+                if let gift = parts.gift {
+                    about += ", who carried \(gift) from door to door and shared it wherever the dark felt too heavy"
+                }
+                if last.bedtime { about += ", so everyone could sleep" }
+                return "The \(formName) was \(about)."
             }
-            return "The \(last.form) was \(about)."
+            if let topic = last.topic {
+                return "The \(formName) was about \(topic)."
+            }
+            let first = last.text.components(separatedBy: ". ").first ?? last.text
+            return "The \(formName) began: \(first.hasSuffix(".") ? first : first + ".")"
         }
         return "We have not started a story yet in this conversation. Would you like me to tell one?"
     }
@@ -255,6 +320,152 @@ public enum IntentRouter {
         case .factual, .conversation:
             return nil
         }
+    }
+
+    // MARK: Optimal-source routing (web 7c22599)
+    /// Explicit source requests ("use the Hugging Face connector…",
+    /// "check your journal", "search the web") are instructions, not
+    /// topics: they select where research looks first.
+    public static func explicitSource(_ prompt: String) -> String? {
+        let lc = prompt.lowercased()
+        if matches(#"\b(hugging ?face|ergo|connector)\b"#, lc) { return "ergo" }
+        if matches(#"\b(journal|your memory|remember)\b"#, lc) { return "journal" }
+        if matches(#"\b(shell64|native index|your index)\b"#, lc) { return "native" }
+        if matches(#"\b(web|internet|online|search|look (it )?up)\b"#, lc) { return "web" }
+        if matches(#"\b(reference|library|libraries|grammar)\b"#, lc) { return "static" }
+        return nil
+    }
+
+    /// Best reference for the kind of request, in order; research only
+    /// where it can help. Web never for creative/greeting unless asked.
+    public static func sourcePlan(intent: AutumnIntent, prompt: String) -> [String] {
+        var plan: [String]
+        switch intent {
+        case .creative: plan = ["static", "journal", "native", "ergo"]
+        case .definition: plan = ["static", "web", "native"]
+        case .factual: plan = ["static", "web", "native", "journal", "ergo"]
+        case .followup: plan = ["journal", "native", "static"]
+        case .greeting, .conversation:
+            plan = ["journal", "native", "static", "ergo"]
+        }
+        if let explicit = explicitSource(prompt) {
+            plan = [explicit] + plan.filter { $0 != explicit }
+            if explicit == "web" && !plan.contains("web") { plan.append("web") }
+        }
+        return plan
+    }
+
+    /// Research query shaped for the question actually asked.
+    public static func researchQuery(prompt: String, intent: AutumnIntent) -> String {
+        if case let .definition(term) = intent, let term {
+            return term + " definition"
+        }
+        if let creator = creatorQuestion(prompt) {
+            return creator.subject + " " + (creator.verb == "directed" ? "director" : "author written by")
+        }
+        var q = prompt
+        q = q.replacingOccurrences(
+            of: #"^\s*(please\s+)?(what|why|how|when|where|who|which|can|could|do|does|is|are|explain|describe|tell me about)\b"#,
+            with: "", options: [.regularExpression, .caseInsensitive])
+        q = q.replacingOccurrences(
+            of: #"\b(use|using)\s+(the\s+)?(hugging ?face\s+)?(connector|ergo)\b"#,
+            with: "", options: [.regularExpression, .caseInsensitive])
+        q = q.replacingOccurrences(of: #"[?!.]+$"#, with: "",
+                                   options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? prompt.trimmingCharacters(in: .whitespaces) : q
+    }
+
+    // MARK: Factual direct answers (web 7c22599)
+    public static func creatorQuestion(_ prompt: String) -> (verb: String, subject: String)? {
+        guard let re = try? NSRegularExpression(
+            pattern: #"^\s*who\s+(wrote|authored|composed|painted|created|invented|discovered|founded|directed)\s+(.+?)[.?!]*\s*$"#,
+            options: [.caseInsensitive]),
+              let m = re.firstMatch(in: prompt, range: NSRange(prompt.startIndex..., in: prompt)),
+              let vr = Range(m.range(at: 1), in: prompt),
+              let sr = Range(m.range(at: 2), in: prompt) else { return nil }
+        return (String(prompt[vr]).lowercased(),
+                String(prompt[sr]).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static let coreCreators: [String: String] = [
+        "romeo and juliet": "William Shakespeare",
+        "hamlet": "William Shakespeare",
+        "macbeth": "William Shakespeare",
+        "pride and prejudice": "Jane Austen",
+        "moby dick": "Herman Melville",
+        "the odyssey": "Homer",
+        "the iliad": "Homer",
+        "alice in wonderland": "Lewis Carroll",
+        "alice\u{2019}s adventures in wonderland": "Lewis Carroll",
+        "the great gatsby": "F. Scott Fitzgerald",
+        "to kill a mockingbird": "Harper Lee",
+        "1984": "George Orwell",
+        "nineteen eighty four": "George Orwell",
+    ]
+
+    /// Direct conversational factual answer: short answer first.
+    /// Static core facts before any extract; film/adaptation and
+    /// disambiguation extracts never answer a creator question.
+    public static func composeFactual(prompt: String, webTexts: [String] = []) -> String? {
+        let bad = { (t: String) in matches(#"may refer to:|disambiguation"#, t) }
+        if let creator = creatorQuestion(prompt) {
+            let subject = creator.subject
+            var key = subject.lowercased()
+            key = key.replacingOccurrences(of: #"[^a-z0-9’ ]+"#, with: " ",
+                                           options: .regularExpression)
+            key = key.replacingOccurrences(of: #"\s+"#, with: " ",
+                                           options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            let verbPhrase = ["authored": "wrote"][creator.verb] ?? creator.verb
+            if let core = coreCreators[key]
+                ?? coreCreators[key.replacingOccurrences(of: #"^the "#, with: "",
+                                                         options: .regularExpression)]
+                ?? coreCreators["the " + key] {
+                return "\(core) \(verbPhrase) \(subject)."
+            }
+            for text in webTexts where !bad(text) {
+                if creator.verb != "directed",
+                   matches(#"\b(film|movie|adaptation|directed by|stars)\b"#,
+                           String(text.prefix(220))) { continue }
+                if let name = firstCapture(
+                    #"\b(?:written|authored|composed|painted|created|invented|discovered|founded|directed)\s+by\s+([A-Z][A-Za-z.’-]+(?:\s+[A-Z][A-Za-z.’-]+){0,3})"#,
+                    text) ?? firstCapture(
+                    #"\b(?:a|an|the)\s+[^.]{0,60}?\bby\s+([A-Z][A-Za-z.’-]+(?:\s+[A-Z][A-Za-z.’-]+){0,3})"#,
+                    text) {
+                    let cleaned = name.replacingOccurrences(
+                        of: #"\s+(in|during|between)$"#, with: "",
+                        options: [.regularExpression, .caseInsensitive])
+                    return "\(cleaned) \(verbPhrase) \(subject)."
+                }
+            }
+            return nil
+        }
+        // General factual: best-scoring sentence, short and direct.
+        let stop: Set<String> = ["what", "when", "where", "which", "does",
+                                 "about", "tell", "the", "and", "for",
+                                 "are", "was", "were", "how", "who", "why"]
+        let qWords = prompt.lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9 ]+"#, with: " ",
+                                  options: .regularExpression)
+            .split(separator: " ").map(String.init)
+            .filter { $0.count >= 3 && !stop.contains($0) }
+        var best: String? = nil
+        var bestScore = 0
+        for text in webTexts where !bad(text) {
+            for raw in text.components(separatedBy: ". ") {
+                var sentence = raw.trimmingCharacters(in: .whitespaces)
+                if !sentence.isEmpty && !sentence.hasSuffix(".") { sentence += "." }
+                guard sentence.count >= 15, sentence.count <= 320 else { continue }
+                let ls = sentence.lowercased()
+                var score = qWords.filter { ls.contains($0) }.count * 2
+                if matches(#"\b(film|movie|adaptation|stylized as)\b"#, ls),
+                   !matches(#"\b(film|movie)\b"#, prompt) { score -= 6 }
+                if matches(#"^(it|this|that)\b"#, ls) { score -= 1 }
+                if score > bestScore { bestScore = score; best = sentence }
+            }
+        }
+        return (best != nil && bestScore > 0) ? best : nil
     }
 
     /// Strip behind-the-scenes meta / disambiguation from any reply

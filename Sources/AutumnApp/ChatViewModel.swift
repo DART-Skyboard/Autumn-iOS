@@ -282,6 +282,36 @@ public final class ChatViewModel: ObservableObject {
         // disambiguation, correction note, meta, or cards. The
         // interaction still allocates, learns, and journals.
         let intent = IntentRouter.classifyIntent(allocation.correctedText)
+        // Explicit HF/Ergo request actually consults the connector —
+        // public connect + manifest for guests, no login required —
+        // instead of merely naming it. (web 7c22599)
+        if IntentRouter.explicitSource(allocation.correctedText) == "ergo",
+           !ErgoConnector.shared.connected {
+            await ErgoConnector.shared.connect()
+        }
+        // Factual direct answer from static core facts first
+        // (e.g. "Who wrote Romeo and Juliet?" -> Shakespeare),
+        // before any lookup extract can recite an adaptation.
+        if intent == .factual,
+           let direct = IntentRouter.composeFactual(prompt: allocation.correctedText) {
+            isThinking = true
+            Shell64Socket.shared.learn(allocation.states)
+            JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+            if debugLogEnabled {
+                messages.append(ChatMessage(role: .assistant,
+                    content: "Source plan: " + IntentRouter.sourcePlan(
+                        intent: intent, prompt: allocation.correctedText)
+                        .joined(separator: " > "),
+                    isInternal: false))
+            }
+            let clean = IntentRouter.stripMeta(direct)
+            messages.append(ChatMessage(role: .assistant, content: clean))
+            isThinking = false
+            sentienceState = .idle
+            tts.speak(clean, emotion: currentEmotion)
+            autosaveIfNeeded()
+            return
+        }
         if intent.composesLocally,
            let reply = IntentRouter.composeLocalReply(
                prompt: allocation.correctedText, intent: intent,
@@ -295,8 +325,10 @@ public final class ChatViewModel: ObservableObject {
             }
             if debugLogEnabled {
                 messages.append(ChatMessage(role: .assistant,
-                    content: "Intent: \(intent.kind) — composed from grammar/journal/native shell64"
-                        + (ErgoConnector.shared.connected ? " + Ergo lookup material." : "."),
+                    content: "Intent: \(intent.kind); source plan: "
+                        + IntentRouter.sourcePlan(intent: intent,
+                            prompt: allocation.correctedText).joined(separator: " > ")
+                        + (ErgoConnector.shared.connected ? "; Ergo consulted." : "."),
                     isInternal: false))
             }
             let clean = IntentRouter.stripMeta(reply)
