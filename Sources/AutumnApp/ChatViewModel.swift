@@ -160,7 +160,9 @@ public final class ChatViewModel: ObservableObject {
         callExpanded = false
         callTimer?.invalidate()
         callTimer = nil
-        // Hang-up ends the call only; queued prompts still dispatch.
+        // Hang-up ends the call only; a recognized final still
+        // dispatches into chat/allocation, queued prompts continue.
+        flushPendingVoice()
         liveTranscript = ""
         if isListening { stopListening() }
         tts.stop()
@@ -703,24 +705,51 @@ public final class ChatViewModel: ObservableObject {
     /// After VAD hangover / transcript stability, the voice final posts
     /// directly as a chat message via the unified queue — no Send tap,
     /// and the text-only composer is never touched by voice.
+    /// Endpoint decision (pure, testable): a transcript that has been
+    /// stable long enough IS the final, even if VAD still reports
+    /// voiceActive (ambient level above the off-threshold kept
+    /// lastSpeechAt fresh forever, hangover never fired, and the old
+    /// timer returned without rescheduling — the recognized final
+    /// was dropped and never reached chat/allocation).
+    static func voiceEndpointReady(stableFor: TimeInterval,
+                                   voiceActive: Bool) -> Bool {
+        if !voiceActive { return stableFor >= 0.5 }
+        return stableFor >= 1.2
+    }
+
     private func scheduleEndpoint(delay: TimeInterval = 0.6) {
         endpointTimer?.invalidate()
         endpointTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isListening, !self.voiceActive else { return }
+                guard let self, self.isListening else { return }
                 let text = self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
-                if let changed = self.lastTranscriptChangeAt,
-                   Date().timeIntervalSince(changed) < 0.5 {
-                    self.scheduleEndpoint()
+                let stableFor = self.lastTranscriptChangeAt
+                    .map { Date().timeIntervalSince($0) } ?? 999
+                guard Self.voiceEndpointReady(stableFor: stableFor,
+                                              voiceActive: self.voiceActive) else {
+                    // Never drop the final: keep checking until the
+                    // transcript is stable enough to dispatch.
+                    self.scheduleEndpoint(delay: 0.4)
                     return
                 }
+                self.voiceActive = false
+                self.speechStartedAt = nil
                 self.autoSendVoice(text)
             }
         }
     }
 
-    private func autoSendVoice(_ raw: String) {
+    /// Flush any recognized-but-unsent transcript into the same
+    /// allocation queue typed prompts use (hang-up / mic-off /
+    /// recognition error must not swallow a final).
+    private func flushPendingVoice() {
+        let text = liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        autoSendVoice(text, restart: false)
+    }
+
+    private func autoSendVoice(_ raw: String, restart: Bool = true) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if text == lastVoiceSentText, let at = lastVoiceSentAt,
@@ -732,7 +761,7 @@ public final class ChatViewModel: ObservableObject {
         // Straight into the unified queue; composer untouched, typed
         // draft and pending attachments preserved for their own send.
         enqueuePrompt(text: text, attachments: [], source: "voice")
-        restartRecognition()
+        if restart { restartRecognition() }
     }
 
     /// Fresh recognition request so the next utterance starts clean instead
@@ -791,7 +820,10 @@ public final class ChatViewModel: ObservableObject {
             return
         }
         isListening = true
-        recognitionTask = recognizer?.recognitionTask(with: request) { [weak self] result, _ in
+        recognitionTask = recognizer?.recognitionTask(with: request) { [weak self] result, error in
+            if error != nil {
+                DispatchQueue.main.async { self?.flushPendingVoice() }
+            }
             guard let result else { return }
             let text = result.bestTranscription.formattedString
             DispatchQueue.main.async {
@@ -818,6 +850,8 @@ public final class ChatViewModel: ObservableObject {
     }
 
     private func stopListening() {
+        flushPendingVoice()
+        endpointTimer?.invalidate()
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
         recognitionTask?.cancel()

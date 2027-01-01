@@ -328,7 +328,25 @@ struct InputBar: View {
             // Tap + expands a vertical stack of circles, slightly
             // overlapping, with NO background panel; picking one runs
             // it and collapses; tapping elsewhere collapses.
-            ZStack(alignment: .bottom) {
+            // Plus stack floats on an overlay layer anchored to the
+            // + button: overlay content never participates in layout,
+            // so opening it cannot stretch the prompt-area background
+            // or resize/shift the composer. Circles only, no panel.
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    stackExpanded.toggle()
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .rotationEffect(.degrees(stackExpanded ? 45 : 0))
+                    .foregroundColor(themeVM.current.accent)
+                    .frame(width: btn, height: btn)
+                    .background(themeVM.current.surface)
+                    .cornerRadius(btn / 2)
+            }
+            .accessibilityLabel(stackExpanded ? "Close actions" : "More actions")
+            .overlay(alignment: .bottom) {
                 if stackExpanded {
                     VStack(spacing: -8) {
                         stackButton(icon: "function", label: "Math Solver") {
@@ -351,23 +369,10 @@ struct InputBar: View {
                             chatVM.toggleListening()
                         }
                     }
-                    .offset(y: -(btn + 4))
+                    .fixedSize()
+                    .offset(y: -(btn + 6))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        stackExpanded.toggle()
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .semibold))
-                        .rotationEffect(.degrees(stackExpanded ? 45 : 0))
-                        .foregroundColor(themeVM.current.accent)
-                        .frame(width: btn, height: btn)
-                        .background(themeVM.current.surface)
-                        .cornerRadius(btn / 2)
-                }
-                .accessibilityLabel(stackExpanded ? "Close actions" : "More actions")
             }
             .zIndex(2)
             .sheet(isPresented: $showConnectors) {
@@ -382,9 +387,9 @@ struct InputBar: View {
                 onSubmit: { chatVM.sendTapped() },
                 measuredHeight: $composerHeight
             )
-            .frame(height: composerHeight)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .frame(height: min(composerHeight, 40))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .background(themeVM.current.surface)
             .cornerRadius(20)
             .overlay(
@@ -409,8 +414,9 @@ struct InputBar: View {
             .disabled(!chatVM.isBusyOrSpeaking && !canSend)
             .padding(.leading, compact ? 4 : 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(height: 54)
         }
         .background(.ultraThinMaterial)
         .overlay(
