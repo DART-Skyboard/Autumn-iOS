@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// Frosted palette editor: pick a preset, tap a saved palette, or build your own.
 /// Every colour opens HighResColorPickerView (GRID / SPECTRUM / SLIDERS, hex, recents), same as the web app's picker.
@@ -164,6 +165,8 @@ struct PaletteEditorOverlay: View {
                     colorRow("Background · bottom", .bg2)
                     colorRow("Accent", .accent)
 
+                    Button("✦ AUTO-GENERATE FROM BACKGROUND") { autoGenerateFromBackground() }
+                        .buttonStyle(ActionStyle(accent: chrome.accent, filled: false))
                     uiShadingSection(chrome: chrome)
 
                     HStack(spacing: 10) {
@@ -179,6 +182,76 @@ struct PaletteEditorOverlay: View {
                 .padding(.horizontal, 14).padding(.bottom, 16)
             }
         }
+    }
+
+    // MARK: Auto-generate from background
+    /// Sample loaded background art (image, or video frame), derive
+    /// colours for every theming option, apply live; tweak after,
+    /// SAVE persists per palette.
+    private func autoGenerateFromBackground() {
+        guard let art = themeVM.art else { return }
+        let url = ThemeViewModel.artDirectory.appendingPathComponent(art.fileName)
+        var cg: CGImage? = nil
+        if art.kind == .image {
+            cg = UIImage(contentsOfFile: url.path)?.cgImage
+        } else {
+            let asset = AVAsset(url: url)
+            let gen = AVAssetImageGenerator(asset: asset)
+            gen.appliesPreferredTrackTransform = true
+            cg = try? gen.copyCGImage(
+                at: CMTime(seconds: 0.5, preferredTimescale: 600),
+                actualTime: nil)
+        }
+        guard let cg else { return }
+        let W = 64, H = 64
+        var pixels = [UInt8](repeating: 0, count: W * H * 4)
+        guard let ctx = CGContext(data: &pixels, width: W, height: H,
+            bitsPerComponent: 8, bytesPerRow: W * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+        var buckets: [String: Int] = [:]
+        var vivid = "#7ecfff", vividScore = -1.0
+        var dark = "#05070d", darkScore = -1.0
+        var mid = "#14203a", midScore = -1.0
+        for i in 0..<(W * H) {
+            let r = Double(pixels[i * 4]) / 255
+            let g = Double(pixels[i * 4 + 1]) / 255
+            let b = Double(pixels[i * 4 + 2]) / 255
+            let key = "\(Int(r * 15)),\(Int(g * 15)),\(Int(b * 15))"
+            buckets[key, default: 0] += 1
+            let mx = max(r, g, b), mn = min(r, g, b)
+            let sat = mx > 0 ? (mx - mn) / mx : 0
+            let lumv = (r + g + b) / 3
+            let hex = HexColor.hex(r: r, g: g, b: b)
+            let vs = sat * (1 - abs(lumv - 0.55))
+            if vs > vividScore { vividScore = vs; vivid = hex }
+            let ds = (1 - lumv) * 0.7 + sat * 0.3
+            if ds > darkScore { darkScore = ds; dark = hex }
+            let ms = (1 - abs(lumv - 0.35)) + sat * 0.4
+            if ms > midScore { midScore = ms; mid = hex }
+        }
+        var dominant = mid
+        if let top = buckets.max(by: { $0.value < $1.value })?.key {
+            let parts = top.split(separator: ",").compactMap { Double($0) }
+            if parts.count == 3 {
+                dominant = HexColor.hex(r: (parts[0] * 16 + 8) / 255,
+                    g: (parts[1] * 16 + 8) / 255, b: (parts[2] * 16 + 8) / 255)
+            }
+        }
+        bg1 = HexColor.mix(dark, "#000000", 0.35)
+        bg2 = HexColor.mix(mid, dark, 0.45)
+        accent = vivid
+        var gen = AutumnPaletteUI.defaults(bg1: bg1, bg2: bg2, accent: accent)
+        gen.surface = HexColor.mix(dark, "#000000", 0.2)
+        gen.surface2 = HexColor.mix(mid, dark, 0.35)
+        gen.button = HexColor.mix(vivid, dark, 0.35)
+        gen.button2 = HexColor.mix(dominant, dark, 0.3)
+        gen.glow = vivid
+        gen.border = HexColor.mix(vivid, "#ffffff", 0.25)
+        ui = gen
+        dirty = true
+        livePreview()
     }
 
     // MARK: UI shading
