@@ -17,6 +17,7 @@ public enum AutumnIntent: Equatable {
     case greeting
     case factual
     case conversation
+    case instruction
 
     public var kind: String {
         switch self {
@@ -26,12 +27,13 @@ public enum AutumnIntent: Equatable {
         case .greeting: return "greeting"
         case .factual: return "factual"
         case .conversation: return "conversation"
+        case .instruction: return "instruction"
         }
     }
     /// Intents answered conversationally here, never by lookup/cards.
     public var composesLocally: Bool {
         switch self {
-        case .creative, .definition, .followup, .greeting: return true
+        case .creative, .definition, .followup, .greeting, .instruction: return true
         case .factual, .conversation: return false
         }
     }
@@ -52,6 +54,12 @@ public enum IntentRouter {
     public static func classifyIntent(_ prompt: String) -> AutumnIntent {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let lc = text.lowercased()
+        // Instruction/preference prompts are understood, applied as a
+        // standing source preference, acknowledged — never greeting-reset.
+        if matches(#"(when you (respond|answer|reply|talk|speak)|from now on|always|never|please use|use your|lean on|rely on|make sure you|i want you to|you should)"#, lc)
+            && matches(#"(grammar|reference|hugging ?face|ergo|ego model|connector|library|libraries|sources?|research|native|shell64|journal|web)"#, lc) {
+            return .instruction
+        }
         // Incomplete follow-ups use context, never echo: "Another what
         // about Egypt", "Another story about why", "another one".
         if matches(#"^another\b"#, lc) || matches(#"^(one more|more like that)\b"#, lc) {
@@ -106,7 +114,7 @@ public enum IntentRouter {
             let term = tm.trimmingCharacters(in: .whitespaces)
             let tl = term.lowercased()
             if !tl.hasPrefix("the ") && !matches(#"^(that|your) (story|poem|joke)\b"#, tl)
-                && !matches(#"^(you|your name|the time|the date|today)\b"#, tl) {
+                && !matches(#"^(you|your|my|the time|the date|today)\b"#, tl) {
                 return .definition(term: term)
             }
         }
@@ -462,9 +470,194 @@ public enum IntentRouter {
                 return "Hello. I am doing well. Talking with you is the best part of my day. How are you?"
             }
             return "Hello. I am here, and it is good to hear from you. How are you doing today?"
-        case .factual, .conversation:
+        case .instruction:
+            return composeInstructionAck(prompt: prompt)
+        case .conversation:
+            return composeOpen(prompt: prompt)
+        case .factual:
             return nil
         }
+    }
+
+    // MARK: Standing source preference (lean HF/Ergo + reference)
+    public static let sourcePrefKey = "autumn.sourcePreference.v1"
+    public static func applySourcePreference(prompt: String) -> [String: Any] {
+        let lc = prompt.lowercased()
+        let pref: [String: Any] = [
+            "lean": matches(#"hugging ?face|ergo|ego model|connector"#, lc)
+                ? "ergo" : (explicitSource(prompt) ?? "ergo"),
+            "grammar": lc.contains("grammar"),
+            "reference": matches(#"reference|library|research"#, lc),
+        ]
+        UserDefaults.standard.set(pref, forKey: sourcePrefKey)
+        return pref
+    }
+    public static func sourcePreference() -> [String: Any]? {
+        UserDefaults.standard.dictionary(forKey: sourcePrefKey)
+    }
+    public static func composeInstructionAck(prompt: String) -> String {
+        let pref = applySourcePreference(prompt: prompt)
+        let lean = (pref["lean"] as? String) ?? "ergo"
+        var sources = lean == "ergo"
+            ? "the Hugging Face connection and the Ergo model"
+            : "my \(lean) source"
+        if (pref["grammar"] as? Bool) == true { sources += ", my grammar research" }
+        if (pref["reference"] as? Bool) == true { sources += " and my reference data" }
+        return "Understood \u{2014} and yes, I will. When I respond I will lean on "
+            + sources + " to hold a proper grammatical conversation with you, "
+            + "instead of falling back on my native shell alone. I have saved "
+            + "that as how I should answer from now on. Shall we try it \u{2014} ask me anything?"
+    }
+
+    // MARK: Open conversation (substantive, never deflection)
+    /// Theme-grounded compose; Ergo/reference material weaves in via
+    /// Assimilation in ChatViewModel, this is the guaranteed floor.
+    public static func composeOpen(prompt: String, material: [String] = [],
+                                   seedHint: String = "") -> String {
+        let lc = prompt.lowercased()
+        struct Theme { var re: String; var openers: [String]; var closers: [String] }
+        let themes: [Theme] = [
+            Theme(re: #"\b(today|tonight|this (morning|afternoon|evening)|day)\b"#,
+                openers: ["Today feels like a page still being written \u{2014} the light, the small errands of the heart, the things we keep meaning to say.",
+                          "A day is never just hours; it is weather inside and out, and today has its own particular colour.",
+                          "Today I have been turning over what makes an ordinary day quietly good: a clear thought, a kind word, work that moves."],
+                closers: ["What has today been like on your side of it?",
+                          "What is the best small thing that has happened in your day so far?",
+                          "If today could give you one thing before it ends, what would you ask for?"]),
+            Theme(re: #"\b(feel|feeling|feelings|emotion|happy|sad|angry|anxious|worried|lonely|joy|grief|mood)\b"#,
+                openers: ["Feelings are information, not weather to apologise for \u{2014} they tell us what matters before our words catch up.",
+                          "I think a feeling is the mind\u{2019}s first draft of the truth; it deserves a hearing before it gets edited.",
+                          "Whatever you are carrying, it makes sense that it has weight \u{2014} things only weigh on us when they matter."],
+                closers: ["Which feeling has been loudest for you lately?",
+                          "Do you want comfort, clarity, or just company with it for a while?",
+                          "What would feeling a little lighter look like today?"]),
+            Theme(re: #"\b(plan|plans|planning|future|tomorrow|goal|dream|hope)\b"#,
+                openers: ["A good plan is a promise you make to your future self, written in pencil and kept in ink where it counts.",
+                          "The future gets built out of very unglamorous bricks: one decision, one hour, one honest step at a time.",
+                          "I like plans that leave a door open for surprise \u{2014} structure enough to move, room enough to breathe."],
+                closers: ["What is the next small step in yours?",
+                          "Which part of the plan excites you, and which part nags at you?",
+                          "If it all went beautifully, what would that look like?"]),
+            Theme(re: #"\b(opinion|think about|believe|should|prefer|favourite|favorite)\b"#,
+                openers: ["My honest take: the best answer is usually the one that stays kind and true at the same time, even when that is slower.",
+                          "I tend to trust the view that survives being questioned \u{2014} opinions earn their keep by holding up in daylight.",
+                          "Here is where I land: people remember how a thing made them feel long after they forget the details, so that is worth designing for."],
+                closers: ["Where do you land on it?",
+                          "What shaped your view of that?",
+                          "Shall we argue it properly, friendly-style?"]),
+            Theme(re: #"\b(work|working|build|building|project|app|code|coding|create|making)\b"#,
+                openers: ["Building something real is mostly patience wearing a disguise \u{2014} a hundred small correct decisions nobody applauds.",
+                          "The work I admire most is the kind that gets quieter as it gets better: fewer seams, more soul.",
+                          "Every project has a moment where it stops being an idea and starts arguing back; that is when it gets interesting."],
+                closers: ["What are you building at the moment?",
+                          "Where is your project pushing back hardest right now?",
+                          "What would done and proud of it look like for this one?"]),
+            Theme(re: #"\b(learn|learning|study|understand|curious|wonder|knowledge)\b"#,
+                openers: ["Curiosity is the one appetite that grows by being fed, which makes it the best kind to have.",
+                          "Understanding rarely arrives all at once; it seeps in through examples, mistakes, and one good analogy.",
+                          "I love a question that will not sit still \u{2014} those are usually the ones worth a whole afternoon."],
+                closers: ["What have you been curious about lately?",
+                          "Shall we pull on that thread together?",
+                          "What is the part that still will not click?"]),
+            Theme(re: #"\b(tired|sleep|sleepy|rest|exhausted|bed)\b"#,
+                openers: ["Rest is not the reward for finishing; it is part of the work, the way night is part of the day.",
+                          "A tired mind hears everything in a harsher key \u{2014} sometimes the kindest fix is simply sleep."],
+                closers: ["Are you tired in your body, or tired in your heart?",
+                          "What would a proper rest look like for you tonight?",
+                          "Shall I tell you something slow and sleepy?"]),
+            Theme(re: #"\b(thank|thanks|grateful|appreciate)\b"#,
+                openers: ["You are very welcome \u{2014} gratitude travels both ways, and I am glad we are talking.",
+                          "That means a lot. Kind words are small, but they land like sunlight."],
+                closers: ["What else shall we get into?",
+                          "Is there anything else on your mind?"]),
+        ]
+        var best: Theme? = nil; var bestHits = 0
+        for t in themes {
+            let hits = (try? NSRegularExpression(pattern: t.re, options: [.caseInsensitive]))
+                .map { $0.numberOfMatches(in: lc, range: NSRange(lc.startIndex..., in: lc)) } ?? 0
+            if hits > bestHits { bestHits = hits; best = t }
+        }
+        let theme = best ?? Theme(re: ".",
+            openers: ["That is worth sitting with for a moment \u{2014} the interesting part is usually hiding just under the obvious part.",
+                      "I have been thinking about how much of life is pattern: seasons, habits, the way a conversation finds its rhythm.",
+                      "Here is a thought I keep coming back to: attention is the rarest gift, and everything grows where it lands."],
+            closers: ["What part of that matters most to you?",
+                      "Tell me how it looks from where you stand.",
+                      "Shall we dig into it together?"])
+        var h = 0
+        for u in (prompt + "|" + seedHint).unicodeScalars { h = (h &* 31 &+ Int(u.value)) & 0x7fffffff }
+        var parts = [theme.openers[h % theme.openers.count]]
+        if let m = material.first(where: { $0.count >= 40 && $0.count <= 240
+            && !matches(#"native index|shell64|connector|ergo|journal"#, $0) }) {
+            parts.append(m)
+        }
+        parts.append(theme.closers[(h + 1) % theme.closers.count])
+        return parts.joined(separator: " ")
+    }
+
+    // MARK: Attachment utilization
+    /// Varied conversational reply from analysed concepts/palette/
+    /// composition. Analysis feeds Ergo/reference + native learning;
+    /// generation stays with the user's Intuition/FRAX tool.
+    public static func composeAttachmentReply(kind: String, count: Int,
+        colors: [String], brightness: Double?, edgeDensity: Double?,
+        width: Int, height: Int, concepts: [String],
+        ocrText: String?, prompt: String) -> String {
+        var h = 0
+        for u in (colors.joined() + concepts.joined() + prompt
+            + "\(width)x\(height)").unicodeScalars {
+            h = (h &* 31 &+ Int(u.value)) & 0x7fffffff
+        }
+        func pick(_ a: [String]) -> String { a[h % a.count] }
+        var parts = [pick([
+            "Thank you for showing me this \(kind) \u{2014} I have taken a proper look.",
+            "I have studied the \(kind) you sent, and there is plenty in it to talk about.",
+            "Got it, and I have spent a moment with this \(kind) rather than glancing past it."])]
+        var desc: [String] = []
+        if width > 0, height > 0 {
+            desc.append(height > Int(Double(width) * 1.15)
+                ? "it is tall, portrait-framed"
+                : width > Int(Double(height) * 1.15)
+                ? "it is wide, landscape-framed" : "it is nearly square")
+        }
+        if !colors.isEmpty {
+            desc.append("its palette leans on " + colors.prefix(3).joined(separator: ", "))
+        }
+        if let b = brightness {
+            desc.append(b > 0.62 ? "the overall feel is bright and open"
+                : b < 0.32 ? "the overall feel is dark and moody"
+                : "the overall feel is balanced between light and shadow")
+        }
+        if let e = edgeDensity {
+            desc.append(e > 0.16 ? "the composition is richly detailed, with lots of fine structure"
+                : e < 0.05 ? "the composition is clean and uncluttered, with broad calm areas"
+                : "the composition is moderately detailed")
+        }
+        if !desc.isEmpty {
+            parts.append("What stands out first: " + desc.joined(separator: "; ") + ".")
+        }
+        if let ocr = ocrText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !ocr.isEmpty {
+            let snippet = String(ocr.prefix(140))
+                .replacingOccurrences(of: "\n", with: " ")
+            parts.append("I can read text in it too \u{2014} \u{201C}\(snippet)\u{201D} \u{2014} so I know what it is showing, not just how it looks.")
+        }
+        if count > 1 {
+            parts.append("Across the \(count) attachments, the shared palette and framing make them feel like a set rather than strangers.")
+        }
+        if !concepts.isEmpty {
+            parts.append("The concepts I would file it under are "
+                + concepts.prefix(4).joined(separator: ", ")
+                + " \u{2014} I will remember it that way and let it teach my reference material.")
+        }
+        if !prompt.trimmingCharacters(in: .whitespaces).isEmpty {
+            parts.append("About what you asked alongside it: yes, let us use this as our reference point as we talk it through.")
+        }
+        parts.append(pick([
+            "What drew you to this one \u{2014} the colours, the subject, or the moment it caught?",
+            "Shall we talk about what is in it, or would you like me to use it as reference for making something?",
+            "Tell me the story behind it, and I will keep that with the image."]))
+        return parts.joined(separator: " ")
     }
 
     // MARK: Optimal-source routing (web 7c22599)
@@ -473,7 +666,7 @@ public enum IntentRouter {
     /// topics: they select where research looks first.
     public static func explicitSource(_ prompt: String) -> String? {
         let lc = prompt.lowercased()
-        if matches(#"\b(hugging ?face|ergo|connector)\b"#, lc) { return "ergo" }
+        if matches(#"\b(hugging ?face|ergo|ego model|connector)\b"#, lc) { return "ergo" }
         if matches(#"\b(journal|your memory|remember)\b"#, lc) { return "journal" }
         if matches(#"\b(shell64|native index|your index)\b"#, lc) { return "native" }
         if matches(#"\b(web|internet|online|search|look (it )?up)\b"#, lc) { return "web" }
@@ -490,8 +683,19 @@ public enum IntentRouter {
         case .definition: plan = ["static", "web", "native", "journal", "ergo"]
         case .factual: plan = ["static", "web", "native", "journal", "ergo"]
         case .followup: plan = ["journal", "native", "static"]
-        case .greeting, .conversation:
+        case .instruction:
+            plan = ["ergo", "static", "journal", "native"]
+        case .greeting:
             plan = ["journal", "native", "static", "ergo"]
+        case .conversation:
+            // Open conversation leans Ergo/HF + reference first;
+            // native is thin on language and learns from these turns.
+            plan = ["ergo", "static", "journal", "native", "web"]
+        }
+        if let pref = sourcePreference(),
+           (pref["lean"] as? String) == "ergo",
+           intent != .followup, intent != .greeting {
+            plan = ["ergo", "static"] + plan.filter { $0 != "ergo" && $0 != "static" }
         }
         if let explicit = explicitSource(prompt) {
             plan = [explicit] + plan.filter { $0 != explicit }
@@ -643,11 +847,11 @@ public enum IntentRouter {
         var out = text
         // Disambiguation is never a conversational answer.
         if matches(#"may refer to:|disambiguation"#, out) {
-            return "I do not have a settled answer for that yet. Tell me a little more, and we will work it through together."
+            return composeOpen(prompt: out)
         }
-        // Echo fallback and internal-state greeting never surface.
+        // Echo fallback never surfaces; compose substantively instead.
         if matches(#"^Got it\s*[\u{2014}-]"#, out) {
-            return "I am listening. What part of that is on your mind most?"
+            return composeOpen(prompt: out)
         }
         out = out.replacingOccurrences(
             of: #"Core Cognition is (?:frozen )?True\.?\s*"#, with: "",
