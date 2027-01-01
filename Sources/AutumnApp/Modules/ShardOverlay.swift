@@ -371,12 +371,9 @@ public struct ShardOverlay: View {
                 payload: [payload]
             )
         }
-        status = starred.isEmpty ? "SENT ON ORB (NO CONTACTS SELECTED)" : "SENT TO \(starred.count) CONTACTS"
-        // Auto-hide: scene stays open/processing, shard visible travelling.
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            if appNav.rightTab == .shard { appNav.rightTab = .none }
-        }
+        status = starred.isEmpty ? "SENT ON ORB (NO CONTACTS SELECTED) — SEND MORE OR ✕" : "SENT TO \(starred.count) CONTACTS — SEND MORE OR ✕"
+        // Shard does NOT auto-close on send: stays open to send many,
+        // manual X only. Geometry spawns in the scene behind/around.
     }
 
     private static func deduped(_ list: [GitHubFollowUser]) -> [GitHubFollowUser] {
