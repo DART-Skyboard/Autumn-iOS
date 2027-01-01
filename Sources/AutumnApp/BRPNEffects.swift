@@ -85,6 +85,7 @@ enum BRPNShaderFX {
     static let liquidFragment = """
     #pragma arguments
     float fxHue;
+    float fxOpacity;
     #pragma body
     float3 fxN = normalize(_surface.normal);
     float3 fxV = normalize(_surface.view);
@@ -102,25 +103,32 @@ enum BRPNShaderFX {
     // ACES-ish tone map + saturation + highlight clamp: never white.
     fxCol = fxCol * (2.51 * fxCol + 0.03) / (fxCol * (2.43 * fxCol + 0.59) + 0.14);
     float fxLum = dot(fxCol, float3(0.299, 0.587, 0.114));
-    _output.color.rgb = clamp(mix(float3(fxLum), fxCol, 1.35), 0.0, 0.82);
+    fxCol = clamp(mix(float3(fxLum), fxCol, 1.35), 0.0, 0.82);
+    // SceneKit output is premultiplied: rgb MUST scale by alpha or
+    // the surface renders opaque regardless of transparency.
+    float fxA = clamp(fxOpacity * (0.45 + fxFres * 0.95 + fxWrap * 0.35),
+                      0.0, 0.65);
+    _output.color = float4(fxCol * fxA, fxA);
     """
 
     static func liquid(_ color: UIColor, opacity: CGFloat = 0.55,
                        hue: Float = 0) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
-        m.diffuse.contents = color
+        m.diffuse.contents = color.withAlphaComponent(opacity)
         m.metalness.contents = 0.55
         m.roughness.contents = 0.38
         var lr: CGFloat = 0, lg: CGFloat = 0, lb: CGFloat = 0, la: CGFloat = 0
         color.getRed(&lr, green: &lg, blue: &lb, alpha: &la)
-        m.emission.contents = UIColor(red: lr * 0.22, green: lg * 0.22, blue: lb * 0.22, alpha: 1)
+        m.emission.contents = UIColor(red: lr * 0.22, green: lg * 0.22, blue: lb * 0.22, alpha: opacity)
         m.isDoubleSided = false
         m.blendMode = .alpha
         m.writesToDepthBuffer = false
-        m.transparency = opacity
+        m.transparency = 1
+        m.transparent.contents = UIColor(white: 1, alpha: opacity)
         m.shaderModifiers = [.fragment: liquidFragment]
         m.setValue(NSNumber(value: hue), forKey: "fxHue")
+        m.setValue(NSNumber(value: Float(opacity)), forKey: "fxOpacity")
         return m
     }
 

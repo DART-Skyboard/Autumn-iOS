@@ -227,14 +227,14 @@ public final class BRPNSceneViewModel: ObservableObject {
         // subsurface liquid-metal orb layer, interacting (counter-
         // rotation, breathing, colour bleed via hue offset).
         for (i, radius) in shellRadii.enumerated() {
-            let orb = SCNSphere(radius: CGFloat(radius * 0.78)) // smaller orb
+            let orb = SCNSphere(radius: CGFloat(radius * 0.55)) // scale cap: never fills scene
             orb.segmentCount = 24
             orb.materials = [BRPNShaderFX.liquid(
-                shellColors[i], opacity: CGFloat(0.10 + Float(i) * 0.04),
+                shellColors[i], opacity: CGFloat(0.34 - Float(i) * 0.04),
                 hue: Float(i) * 0.33)]
             let node = SCNNode(geometry: orb)
             node.name = "liquid-shell-\(i)"
-            node.renderingOrder = 1
+            node.renderingOrder = 3 - i // inner first, outer last
             node.runAction(SCNAction.repeatForever(SCNAction.rotateBy(
                 x: 0, y: CGFloat(i % 2 == 0 ? 1 : -1) * .pi * 2,
                 z: 0, duration: 40 - Double(i) * 8)))
@@ -247,7 +247,7 @@ public final class BRPNSceneViewModel: ObservableObject {
         let cubeGeo = SCNBox(width: 0.9, height: 0.9, length: 0.9,
                              chamferRadius: 0.06)
         cubeGeo.materials = [BRPNShaderFX.liquid(
-            ThreeJSGeometry.hex(0x66e0ff), opacity: 0.12, hue: 0.5)]
+            ThreeJSGeometry.hex(0x66e0ff), opacity: 0.26, hue: 0.5)]
         let cubeNode = SCNNode(geometry: cubeGeo)
         cubeNode.name = "liquid-session-cube"
         cubeNode.runAction(SCNAction.repeatForever(
@@ -388,7 +388,7 @@ public final class BRPNSceneViewModel: ObservableObject {
             col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);
             float lum = dot(col, float3(0.299, 0.587, 0.114));
             col = clamp(mix(float3(lum), col, 1.4), 0.0, 0.8);
-            _output.color = float4(col, 0.85);
+            _output.color = float4(col * 0.6, 0.6); // premultiplied
         }
         """]
         sdfPlane.materials = [sdfMat]
