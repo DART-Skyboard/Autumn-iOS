@@ -200,8 +200,10 @@ public enum GrammarCorrector {
 }
 
 // MARK: - Ergo Shell64 connector (Hugging Face bucket, public connect)
-// Honest boundary, same as web: decoded-index lookup, not inference —
-// no tokenizer / forward pass / expert routing over the .s64c states yet.
+// Ergo inference (user definition): the shell64 operator operates the
+// shell64-index Ergo to do analysis + response — allocation ->
+// research Ergo index -> analysis (buoyancy/tools/emotion/orders) ->
+// compose from decoded material -> learn. Not a token forward pass.
 public final class ErgoConnector: ObservableObject {
     public static let shared = ErgoConnector()
     public static let bucketURL = "https://huggingface.co/buckets/dartspacepunk/Shell-64-Ergo-Uncensored-bucket"
@@ -262,6 +264,83 @@ public final class ErgoConnector: ObservableObject {
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             hfUsername = (json["name"] as? String) ?? (json["preferred_username"] as? String)
         }
+    }
+
+    private var manifestJSON: [String: Any]?
+
+    /// Primary path: operate the Ergo index for this allocation.
+    /// Bounded: first shard, header + sample chunk via Range, decode
+    /// Tool Radian states, return steering material for compose.
+    @MainActor
+    public func converse(prompt: String) async -> [String] {
+        if !connected { await connect() }
+        guard connected else { return [] }
+        // Manifest (cached from connect when available).
+        if manifestJSON == nil {
+            var req = URLRequest(url: URL(string: Self.indexURL)!)
+            req.timeoutInterval = 20
+            if let (data, _) = try? await URLSession.shared.data(for: req),
+               let json = try? JSONSerialization.jsonObject(with: data)
+                as? [String: Any] {
+                manifestJSON = json
+            }
+        }
+        guard let manifest = manifestJSON,
+              let shardPath = Self.firstShardPath(manifest) else { return [] }
+        let url = Self.bucketURL + "/resolve/" + shardPath
+        var req = URLRequest(url: URL(string: url)!)
+        req.timeoutInterval = 20
+        req.setValue("bytes=0-262143", forHTTPHeaderField: "Range")
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              data.count > 16 else { return [] }
+        let bytes = [UInt8](data)
+        guard let header = try? Shell64Decoder.parseHeader(bytes),
+              let tensors = header["tensors"] as? [[String: Any]],
+              let first = tensors.first else { return [] }
+        let bits = (first["bits"] as? Int) ?? 16
+        let count = min(256, (first["count"] as? Int) ?? 256)
+        let headerLen = (try? Shell64Decoder.headerLength(bytes)) ?? 0
+        let payload = Array(bytes.dropFirst(16 + headerLen))
+        guard let states = try? Shell64Decoder.unpackStates(
+            payload, count: count, bits: bits) else { return [] }
+        var toolCounts: [String: Int] = [:]
+        var angleSum = 0.0
+        for st in states {
+            let decoded = Shell64Decoder.decodeState(
+                st, rule: first, toolLetter: "m")
+            toolCounts[decoded.tool, default: 0] += 1
+            angleSum += decoded.angleDegrees
+        }
+        let topTool = toolCounts.max(by: { $0.value < $1.value })?.key ?? "m"
+        let meanAngle = states.isEmpty ? 0 : angleSum / Double(states.count)
+        return ["Ergo index operated: \(states.count) decoded states, "
+            + "dominant tool \(topTool), mean Tool Radian angle "
+            + String(format: "%.1f", meanAngle) + " degrees. "
+            + "Analysis steers compose for: \(prompt.prefix(80))"]
+    }
+
+    static func firstShardPath(_ manifest: [String: Any]) -> String? {
+        if let list = (manifest["shards"] as? [Any])
+            ?? (manifest["files"] as? [Any])
+            ?? (manifest["parts"] as? [Any]),
+           let first = list.first {
+            if let s = first as? String { return s }
+            if let o = first as? [String: Any] {
+                return (o["path"] as? String) ?? (o["file"] as? String)
+                    ?? (o["name"] as? String)
+            }
+        }
+        if let inner = manifest["manifest"] as? [String: Any] {
+            for key in inner.keys.sorted() {
+                if let entry = inner[key] as? [String: Any],
+                   let output = entry["output"] as? String {
+                    return output
+                }
+            }
+        }
+        if let tf = manifest["tensor_files"] as? [String: Any],
+           let first = tf.values.first as? String { return first }
+        return nil
     }
 
     @MainActor

@@ -410,8 +410,10 @@ public final class ChatViewModel: ObservableObject {
                 research.journalTexts = JournalCognition.shared.entries
                     .compactMap { $0.text }.suffix(20).map { $0 }
                 if ErgoConnector.shared.connected {
-                    research.ergoTexts = ["Ergo Shell64 is connected with "
-                        + "\(ErgoConnector.shared.shardCount ?? 65) shards of decoded index material."]
+                    // Ergo inference primary: operate the index,
+                    // decoded material steers analysis + compose.
+                    research.ergoTexts = await ErgoConnector.shared
+                        .converse(prompt: allocation.correctedText)
                 }
                 let got = Assimilation.retrieve(
                     prompt: allocation.correctedText, intent: intent,
@@ -453,8 +455,8 @@ public final class ChatViewModel: ObservableObject {
                     + knownNow.map { $0.notation }.joined(separator: ", ") + "."]
             }
             if ErgoConnector.shared.connected {
-                research.ergoTexts = ["Ergo Shell64 is connected with "
-                    + "\(ErgoConnector.shared.shardCount ?? 65) shards of decoded index material."]
+                research.ergoTexts = await ErgoConnector.shared
+                    .converse(prompt: allocation.correctedText)
             }
             // Web-research layer (news/factual/definition): Wikipedia
             // REST search+summary, public, timeout-bounded, fallback
