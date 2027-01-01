@@ -67,8 +67,13 @@ public enum WebResearch {
                         of: "<[^>]+>", with: "",
                         options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
-                if t.count >= 40, t.hasSuffix(".") || t.hasSuffix("!")
-                    || t.hasSuffix("?") {
+                // Bullets end with a source link: "... routes. (Reuters)"
+                t = t.replacingOccurrences(
+                    of: #"\s*\([^()]*\)\s*$"#,
+                    with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                if t.count >= 40,
+                   t.contains(".") || t.contains("!") || t.contains("?") {
                     out.append(t)
                 }
             }

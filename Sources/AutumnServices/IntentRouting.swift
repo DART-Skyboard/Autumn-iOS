@@ -593,9 +593,11 @@ public enum IntentRouter {
             seenKeys.insert(key); parts.append(m)
         }
         func pick(_ arr: [String], _ off: Int = 0) -> String {
+            // Repeat count rotates every slot so a repeat today
+            // reply is structurally different, not near-identical.
             let mixed = abs(((h &* 1103515245 &+ 12345
-                &+ off &* 2654435761) >> 8))
-            return arr[mixed % arr.count]
+                &+ (off + 1) &* 2654435761) >> 8))
+            return arr[(mixed + seen * (off + 1)) % arr.count]
         }
         // Point-blank generation, no prescriptive formula frames:
         // today answers with the real date, plans with her actual
