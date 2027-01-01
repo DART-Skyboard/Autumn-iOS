@@ -973,12 +973,12 @@ public final class ChatViewModel: ObservableObject {
                 // her own echo (word-overlap) is suppressed; user
                 // speech/barge-in always reaches the queue.
                 if self.isOwnEcho(text) { return }
-                let text = self.stripEchoPrefix(text)
-                self.liveTranscript = text
+                let cleaned = self.stripEchoPrefix(text)
+                self.liveTranscript = cleaned
                 self.lastTranscriptChangeAt = Date()
-                if !text.isEmpty {
+                if !cleaned.isEmpty {
                     if result.isFinal {
-                        self.autoSendVoice(text)
+                        self.autoSendVoice(cleaned)
                     } else {
                         // Stability fallback if VAD hangover never fires.
                         self.scheduleEndpoint(delay: 1.6)
