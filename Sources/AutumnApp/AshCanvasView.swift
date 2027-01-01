@@ -554,9 +554,7 @@ class AshCanvasViewModel: ObservableObject {
         NotificationCenter.default.post(
             name: .ashOrderExecution, object: nil,
             userInfo: ["trace": mapped.trace])
-        journal.append(
-            content: "Ash Canvas map executed: \(nodes.count) nodes, \(connections.count) links, ladder \(mapped.ladder.joined(separator: ",")), solution \(mapped.solution), \(mapped.instances.count) reflex instances.",
-            emotion: .inspiring, buoyancy: 0.7, isInternal: true)
+        statusMessage = "Map executed: \(mapped.ladderWorking.count) orders, \(mapped.instances.count) instances"
         let msg = "Ash Canvas state: \(nodes.count) nodes, \(connections.count) connections. Influence: GEO \(String(format: "%.2f", influence.geo)) MAR \(String(format: "%.2f", influence.mar)) AERO \(String(format: "%.2f", influence.aero)). What do you see in this arrangement?"
         Task { await chat.injectAndSend(msg) }
         statusMessage = "Sent to Autumn"
