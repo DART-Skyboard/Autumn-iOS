@@ -32,6 +32,36 @@ public final class ChatViewModel: ObservableObject {
     private var lastMirroredTranscript = ""
     private var lastVoiceSentText = ""
     private var lastVoiceSentAt: Date?
+    /// Long-press context menu state: reply quote + edit-in-place target.
+    @Published public var replyContext: String? = nil
+    @Published public var editingMessageID: UUID? = nil
+
+    public func deleteMessage(_ id: UUID) {
+        messages.removeAll { $0.id == id }
+        if editingMessageID == id { editingMessageID = nil; inputText = "" }
+    }
+    public func beginReply(to message: ChatMessage) {
+        replyContext = String(message.content.prefix(160))
+    }
+    public func beginEdit(_ message: ChatMessage) {
+        editingMessageID = message.id
+        inputText = message.content
+    }
+    public func resend(_ message: ChatMessage) {
+        guard !message.content.isEmpty else { return }
+        if isBusyOrSpeaking && !isSpeaking {
+            promptQueue.append(message.content); queuedCount = promptQueue.count; return
+        }
+        if isSpeaking { tts.stop(); isSpeaking = false }
+        currentSendTask = Task {
+            await self.send(overrideText: message.content)
+            while !self.promptQueue.isEmpty {
+                let next = self.promptQueue.removeFirst()
+                self.queuedCount = self.promptQueue.count
+                await self.send(overrideText: next)
+            }
+        }
+    }
 
     // MARK: — Call mode (web autumn-call.js port)
     // Persistent call: voice, typed prompts and attachments merge into one
@@ -169,7 +199,14 @@ public final class ChatViewModel: ObservableObject {
         if overrideText == nil {
             inputText = ""
             pendingAttachments = []
+            if let editID = editingMessageID,
+               let idx = messages.firstIndex(where: { $0.id == editID }) {
+                messages[idx].content = text
+                editingMessageID = nil
+            }
         }
+        let replyQuote = replyContext
+        replyContext = nil
 
         // TF154: was echoing raw filenames (autumn-pick-<uuid>...) both in
         // the chat bubble and into what GrammarEngine sees — ugly and,
@@ -191,7 +228,10 @@ public final class ChatViewModel: ObservableObject {
             count == 1 ? "\(count) \(kind.rawValue)" : "\(count) \(kind.rawValue)s"
         }.joined(separator: ", ")
         let corrected = text.isEmpty ? display : allocation.correctedText
-        let grammar = files.isEmpty ? corrected : (corrected.isEmpty ? "[\(kindSummary) attached]" : corrected + "\n\n[\(kindSummary) attached]")
+        var grammar = files.isEmpty ? corrected : (corrected.isEmpty ? "[\(kindSummary) attached]" : corrected + "\n\n[\(kindSummary) attached]")
+        if let replyQuote, !replyQuote.isEmpty {
+            grammar = "Replying to: \"" + replyQuote + "\"\n\n" + grammar
+        }
 
         let userMsg = ChatMessage(role: .user, content: display, attachments: files)
         messages.append(userMsg)

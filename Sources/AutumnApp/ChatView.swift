@@ -126,7 +126,7 @@ struct MessageBubble: View {
     @EnvironmentObject var themeVM: ThemeViewModel
     @EnvironmentObject var chatVM: ChatViewModel
     @State private var showMeta = false
-    @State private var copyFlash = false
+    @State private var showSelectSheet = false
 
     var isUser: Bool { message.role == .user }
 
@@ -172,36 +172,6 @@ struct MessageBubble: View {
                     .padding(.horizontal, 4)
                 }
 
-                // TF152: copy/edit/repost row for the user's own posted
-                // messages — Autumn's replies stay as they are, this is
-                // specifically for going back to something you typed.
-                if isUser && !message.content.isEmpty {
-                    HStack(spacing: 14) {
-                        Button {
-                            UIPasteboard.general.string = message.content
-                            copyFlash = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copyFlash = false }
-                        } label: {
-                            Label(copyFlash ? "Copied" : "Copy", systemImage: copyFlash ? "checkmark" : "doc.on.doc")
-                        }
-                        Button {
-                            chatVM.inputText = message.content
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
-                        Button {
-                            chatVM.inputText = message.content
-                            chatVM.sendTapped()
-                        } label: {
-                            Label("Repost", systemImage: "arrow.counterclockwise")
-                        }
-                    }
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 11))
-                    .foregroundColor(themeVM.current.textSecondary.opacity(0.55))
-                    .padding(.horizontal, 4)
-                }
-
                 Text(message.timestamp.formatted(.dateTime.hour().minute()))
                     .font(.system(size: 9))
                     .foregroundColor(themeVM.current.textSecondary)
@@ -209,6 +179,46 @@ struct MessageBubble: View {
             }
 
             if !isUser { Spacer(minLength: 40) }
+        }
+        .contextMenu {
+            Button { chatVM.beginReply(to: message) } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+            Button { chatVM.resend(message) } label: {
+                Label("Resend", systemImage: "arrow.counterclockwise")
+            }
+            if isUser {
+                Button { chatVM.beginEdit(message) } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
+            Button { UIPasteboard.general.string = message.content } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+            Button { showSelectSheet = true } label: {
+                Label("Select", systemImage: "text.cursor")
+            }
+            Divider()
+            Button(role: .destructive) { chatVM.deleteMessage(message.id) } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .sheet(isPresented: $showSelectSheet) {
+            NavigationStack {
+                ScrollView {
+                    Text(message.content)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle("Select text")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showSelectSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 }
@@ -268,6 +278,26 @@ struct InputBar: View {
         let btn: CGFloat = compact ? 30 : 36
         let leadingSpacing: CGFloat = compact ? 4 : 8
         VStack(spacing: 0) {
+        if let quote = chatVM.replyContext {
+            HStack(spacing: 8) {
+                Image(systemName: "arrowshape.turn.up.left")
+                Text(quote).lineLimit(1).font(.caption)
+                Spacer()
+                Button { chatVM.replyContext = nil } label: { Image(systemName: "xmark.circle.fill") }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .foregroundColor(themeVM.current.textSecondary)
+        }
+        if chatVM.editingMessageID != nil {
+            HStack(spacing: 8) {
+                Image(systemName: "pencil")
+                Text("Editing — send to submit").font(.caption)
+                Spacer()
+                Button { chatVM.editingMessageID = nil; chatVM.inputText = "" } label: { Image(systemName: "xmark.circle.fill") }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .foregroundColor(themeVM.current.textSecondary)
+        }
         PendingAttachmentStrip()
         // Keyboard collapse lives ONLY on the composer's own inputAccessoryView
         // (AskAutumnComposer) — do not float a chevron chip above Ask Autumn.
