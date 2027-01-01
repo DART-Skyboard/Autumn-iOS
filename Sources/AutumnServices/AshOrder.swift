@@ -68,7 +68,16 @@ public enum AshOrder {
         public let simultaneous: Bool
         public let nodes: [String]
     }
+    /// Reflex-instance propagation: NOT weighted feedforward layers.
+    /// Each neuron is a full reflex instance; execution starts as one
+    /// instance and propagates more only as orders are needed to
+    /// solve. Buoyancy's natural order is the shell around the orders.
+    public struct Instance: Sendable {
+        public let id: Int; public let order: String
+        public let parent: Int?; public var children: [Int] = []
+    }
     public struct Result: Sendable {
+        public let instances: [Instance]
         public let trace: [TraceGroup]
         public let buoyancyTrue: Bool
         public let buoyancyAngle: Double
@@ -157,7 +166,32 @@ public enum AshOrder {
             TraceGroup(stage: "learned-shell64", simultaneous: false,
                 nodes: ["Sentience Journal"]),
         ]
-        return Result(trace: trace, buoyancyTrue: abs(pole) < 0.2,
+        var instances: [Instance] = []
+        func spawn(_ order: String, _ parent: Int?) -> Int {
+            let id = instances.count
+            instances.append(Instance(id: id, order: order, parent: parent))
+            if let parent { instances[parent].children.append(id) }
+            return id
+        }
+        let root = spawn("buoyancy-shell", nil)
+        for phase in ["Foundation", "Reflex", "Performance"] {
+            _ = spawn(phase, root)
+        }
+        for tool in tools {
+            let ti = spawn("tool:\(tool)", root)
+            for ph in ["Verification", "Allocation", "Inbound", "Outbound"] {
+                _ = spawn(ph, ti)
+            }
+        }
+        for hit in hits { _ = spawn("emotion:\(hit.0)", root) }
+        _ = spawn("frp-63-checks", root)
+        _ = spawn("data-kind:\(kind)", root)
+        var prev = root
+        for name in ordered { prev = spawn("order:\(name)", prev) }
+        _ = spawn("solution:\(solution)", prev)
+        _ = spawn("learned-shell64-state", root)
+        return Result(instances: instances, trace: trace,
+                      buoyancyTrue: abs(pole) < 0.2,
                       buoyancyAngle: angle,
                       emotionAccents: hits.map(\.0), emotionPole: pole,
                       dataKind: kind, ladderWorking: ordered,
