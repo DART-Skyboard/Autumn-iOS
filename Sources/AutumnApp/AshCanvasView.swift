@@ -58,6 +58,20 @@ public struct AshCanvasView: View {
 
     private var ac: Color { Color(hex: "#a78bfa") }
     private var chrome: AutumnTheme { themeVM.chrome }
+    @ViewBuilder private var ashLayerBackground: some View {
+        if let u = AutumnPaletteRuntime.ui, u.on {
+            u.ashFill
+        } else {
+            chrome.surface.opacity(0.62)
+        }
+    }
+    @ViewBuilder private var ashButtonBackground: some View {
+        if let u = AutumnPaletteRuntime.ui, u.on {
+            u.ashButtonFill
+        } else {
+            Color(hex: "#181030").opacity(0.94)
+        }
+    }
 
     public var body: some View {
         // TF140: the actual bug behind "can't see the bottom menu in
@@ -78,7 +92,7 @@ public struct AshCanvasView: View {
             VStack(spacing: 0) {
             Text("NATURAL TOOLS — drag onto canvas or tap to place")
                 .font(.system(size: 8, design: .monospaced))
-                .foregroundColor(chrome.textSecondary.opacity(0.7))
+                .foregroundColor(Color.white.opacity(0.95)).shadow(color: .black.opacity(0.7), radius: 2, y: 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
@@ -108,7 +122,7 @@ public struct AshCanvasView: View {
 
             Text("CANVAS — tap/click to place node · tap node then socket to connect")
                 .font(.system(size: 7, design: .monospaced))
-                .foregroundColor(chrome.textSecondary.opacity(0.5))
+                .foregroundColor(Color.white.opacity(0.92)).shadow(color: .black.opacity(0.7), radius: 2, y: 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 6)
@@ -116,7 +130,7 @@ public struct AshCanvasView: View {
             AshCanvasBoard(vm: vm)
                 .frame(maxWidth: .infinity)
                 .frame(height: 200)
-                .background(chrome.base.opacity(0.72))
+                .background(chrome.base.opacity(0.35))
                 .overlay(RoundedRectangle(cornerRadius: 6)
                     .stroke(ac.opacity(0.25), lineWidth: 0.7))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -153,7 +167,9 @@ public struct AshCanvasView: View {
         }
         .frame(maxWidth: .infinity, alignment: .top)
         }
-        .background(chrome.surface.opacity(0.97))
+        // Ash layer more transparent (theme-card ashOpacity, default
+        // 58%); controls below carry opaque themed backing instead.
+        .background(ashLayerBackground)
         .overlay(Rectangle().frame(height: 0.7)
             .foregroundColor(ac.opacity(0.22)), alignment: .top)
     }
@@ -169,16 +185,16 @@ public struct AshCanvasView: View {
                     .foregroundColor(chrome.accent)
                 Text(tool.displayName.uppercased())
                     .font(.system(size: 8, design: .monospaced))
-                    .foregroundColor(chrome.text.opacity(0.7))
+                    .foregroundColor(Color.white.opacity(0.96))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(vm.selectedTool == tool && vm.toolArmed
-                ? chrome.accent.opacity(0.15) : chrome.text.opacity(0.04))
+            .background(ashButtonBackground)
+            .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4)
                 .stroke(vm.selectedTool == tool && vm.toolArmed
-                    ? chrome.accent.opacity(0.5) : chrome.text.opacity(0.12), lineWidth: 0.7))
+                    ? chrome.accent : Color.white.opacity(0.45), lineWidth: 0.9))
         }
     }
 
@@ -186,13 +202,15 @@ public struct AshCanvasView: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                .foregroundColor(color)
+                .foregroundColor(Color.white.opacity(0.97))
+                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(color.opacity(0.06))
+                .background(ashButtonBackground)
+                .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .overlay(RoundedRectangle(cornerRadius: 5)
-                    .stroke(color.opacity(0.25), lineWidth: 0.6))
+                    .stroke(color.opacity(0.85), lineWidth: 0.9))
         }
     }
 }
@@ -280,9 +298,9 @@ struct AshCanvasBoard: View {
         } label: {
             Text(letter)
                 .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .foregroundColor(on ? color : color.opacity(0.7))
+                .foregroundColor(Color.white.opacity(0.97))
                 .frame(width: 22, height: 22)
-                .background(color.opacity(0.07))
+                .background(Color.black.opacity(0.82))
                 .clipShape(Circle())
                 .overlay(Circle().stroke(color.opacity(0.5), lineWidth: 2))
                 .shadow(color: on ? color.opacity(0.8) : .clear, radius: on ? 6 : 0)
