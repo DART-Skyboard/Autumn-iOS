@@ -781,6 +781,30 @@ public final class BRPNSceneViewModel: ObservableObject {
                 SCNAction.repeatForever(SCNAction.rotateBy(x: 0.5, y: 1.4, z: 0.3, duration: 3.2)),
                 SCNAction.sequence(actions)
             ]))
+            // Visible path Autumn node -> recipient node + arrival ring.
+            let simdPath = path.map { SIMD3<Float>($0.x, $0.y, $0.z) }
+            if let geo = BRPNFXGeometry.polyline(simdPath) {
+                geo.materials = [BRPNShaderFX.glowLine(color)]
+                let line = SCNNode(geometry: geo)
+                line.opacity = 0.55
+                scene.rootNode.addChildNode(line)
+                line.runAction(SCNAction.sequence([
+                    SCNAction.wait(duration: 2.2),
+                    SCNAction.fadeOut(duration: 0.8),
+                    SCNAction.removeFromParentNode()]))
+            }
+            let ring = BRPNFXGeometry.torusNode(
+                ringRadius: 0.22, pipe: 0.02, radialSegments: 6,
+                tubular: 28, material: BRPNShaderFX.glowWire(color))
+            ring.holder.position = dest
+            ring.holder.opacity = 0
+            scene.rootNode.addChildNode(ring.holder)
+            ring.holder.runAction(SCNAction.sequence([
+                SCNAction.wait(duration: Double(path.count - 1) * 0.12),
+                SCNAction.fadeIn(duration: 0.2),
+                SCNAction.scale(by: 1.8, duration: 0.7),
+                SCNAction.fadeOut(duration: 0.5),
+                SCNAction.removeFromParentNode()]))
         }
         emitMist(fromLocal: true)
         pulseShells(0.6)
