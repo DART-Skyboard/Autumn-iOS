@@ -154,7 +154,7 @@ public final class LeatrMindMapScene {
         else { return nil }
 
         rootGroup.name = "leatrMindMap"
-        rootGroup.isHidden = true
+        rootGroup.isHidden = false // merged scene: tree always visible
         build(data)
         observeReflexActivity()
         startSharedActivityPolling()
@@ -607,7 +607,7 @@ public final class LeatrMindMapScene {
 
             let size: CGFloat = node.depth == 0 ? 0.055 : max(0.014, 0.032 - CGFloat(node.depth) * 0.003)
             let geo = ThreeJSGeometry.icosahedron(radius: Float(size), detail: 0)
-            geo.materials = [ThreeJSGeometry.wireMat(depthColor(node.depth), opacity: 0.85)]
+            geo.materials = [BRPNShaderFX.liquid(depthColor(node.depth), opacity: 0.9, hue: Float(node.depth) * 0.16)] // liquid neurons
             let mesh = SCNNode(geometry: geo)
             mesh.name = "mindmap_node_\(node.id)"
             group.addChildNode(mesh)
@@ -665,12 +665,7 @@ public final class LeatrMindMapScene {
         let length = CGFloat(sqrt(dx*dx + dy*dy + dz*dz))
         let cyl = SCNCylinder(radius: radius, height: max(length, 0.0001))
         cyl.radialSegmentCount = 6
-        let mat = SCNMaterial()
-        mat.lightingModel = .constant
-        mat.diffuse.contents = color
-        mat.emission.contents = UIColor.black
-        mat.transparency = opacity
-        cyl.materials = [mat]
+        cyl.materials = [BRPNShaderFX.liquid(color, opacity: opacity)] // liquid stems
         let node = SCNNode(geometry: cyl)
         // Cylinders are built along Y by default — orient and place at the midpoint.
         let mid = SCNVector3((a.x+b.x)/2, (a.y+b.y)/2, (a.z+b.z)/2)

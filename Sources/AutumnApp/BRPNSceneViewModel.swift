@@ -63,7 +63,7 @@ public final class BRPNSceneViewModel: ObservableObject {
                 animator.mindMapGroup = built.rootGroup
             }
         }
-        mindMapScene?.rootGroup.isHidden = !showMindMapView
+        mindMapScene?.rootGroup.isHidden = false // merged: tree reflex always visible
         if showMindMapView { mindMapScene?.startThinking() } else { mindMapScene?.stopThinking() }
         // Hide every existing top-level buoyancy-scene node while the mind
         // map is showing, and restore them when it's switched off — rather
@@ -220,6 +220,79 @@ public final class BRPNSceneViewModel: ObservableObject {
             mesh.name = "shell_\(i)" // GEO / MAR / AERO
             scene.rootNode.addChildNode(mesh)
             shells.append(mesh)
+        }
+
+        // Full-liquid scene: each buoyancy shell is its own
+        // subsurface liquid-metal orb layer, interacting (counter-
+        // rotation, breathing, colour bleed via hue offset).
+        for (i, radius) in shellRadii.enumerated() {
+            let orb = SCNSphere(radius: CGFloat(radius))
+            orb.segmentCount = 40
+            orb.materials = [BRPNShaderFX.liquid(
+                shellColors[i], opacity: CGFloat(0.16 + Float(i) * 0.07),
+                hue: Float(i) * 0.33)]
+            let node = SCNNode(geometry: orb)
+            node.name = "liquid-shell-\(i)"
+            node.renderingOrder = 1
+            node.runAction(SCNAction.repeatForever(SCNAction.rotateBy(
+                x: 0, y: CGFloat(i % 2 == 0 ? 1 : -1) * .pi * 2,
+                z: 0, duration: 40 - Double(i) * 8)))
+            node.runAction(SCNAction.repeatForever(SCNAction.sequence([
+                SCNAction.scale(to: 1.025, duration: 1.6 + Double(i) * 0.5),
+                SCNAction.scale(to: 0.99, duration: 1.6 + Double(i) * 0.5)])))
+            scene.rootNode.addChildNode(node)
+        }
+        // Session cube: transparent liquid cube around the maze core.
+        let cubeGeo = SCNBox(width: 1.15, height: 1.15, length: 1.15,
+                             chamferRadius: 0.06)
+        cubeGeo.materials = [BRPNShaderFX.liquid(
+            ThreeJSGeometry.hex(0x66e0ff), opacity: 0.20, hue: 0.5)]
+        let cubeNode = SCNNode(geometry: cubeGeo)
+        cubeNode.name = "liquid-session-cube"
+        cubeNode.runAction(SCNAction.repeatForever(
+            SCNAction.rotateBy(x: 0.6, y: .pi * 2, z: 0, duration: 28)))
+        scene.rootNode.addChildNode(cubeNode)
+        // Audio waveform ring + shell-to-shell signal pulses.
+        for i in 0..<48 {
+            let ang = Float(i) / 48 * .pi * 2
+            let seg = SCNSphere(radius: 0.02)
+            seg.segmentCount = 6
+            seg.materials = [BRPNShaderFX.liquid(
+                ThreeJSGeometry.hex(0xffd959), opacity: 0.9,
+                hue: Float(i) / 48)]
+            let n = SCNNode(geometry: seg)
+            n.position = SCNVector3(cos(ang) * 2.08,
+                                    sin(Float(i) * 0.9) * 0.08,
+                                    sin(ang) * 2.08)
+            n.name = "liquid-waveform"
+            n.runAction(SCNAction.repeatForever(SCNAction.sequence([
+                SCNAction.moveBy(x: 0, y: 0.09, z: 0,
+                                 duration: 0.5 + Double(i % 7) * 0.07),
+                SCNAction.moveBy(x: 0, y: -0.09, z: 0,
+                                 duration: 0.5 + Double(i % 7) * 0.07)])))
+            scene.rootNode.addChildNode(n)
+        }
+        for c in 0..<12 {
+            let ang = Float(c) / 12 * .pi * 2
+            let pulseGeo = SCNSphere(radius: 0.035)
+            pulseGeo.segmentCount = 10
+            pulseGeo.materials = [BRPNShaderFX.liquid(
+                shellColors[(c + 1) % 3], opacity: 0.95,
+                hue: Float(c) / 12)]
+            let pulse = SCNNode(geometry: pulseGeo)
+            pulse.name = "liquid-signal-pulse"
+            let from = SCNVector3(cos(ang) * 0.9, -0.4, sin(ang) * 0.9)
+            let mid = SCNVector3(cos(ang + 0.9) * 1.4, 0.45,
+                                 sin(ang + 0.9) * 1.4)
+            let to = SCNVector3(cos(ang + 1.8) * 1.9, -0.3,
+                                sin(ang + 1.8) * 1.9)
+            pulse.position = from
+            pulse.runAction(SCNAction.repeatForever(SCNAction.sequence([
+                SCNAction.move(to: mid, duration: 2.2),
+                SCNAction.move(to: to, duration: 2.2),
+                SCNAction.move(to: from, duration: 0.01),
+                SCNAction.wait(duration: Double(c % 5) * 0.4)])))
+            scene.rootNode.addChildNode(pulse)
         }
 
         // Core sphere — JS: SphereGeometry(0.18, 12, 12) opacity 0.18 wireframe 0x00ffcc
@@ -450,7 +523,7 @@ public final class BRPNSceneViewModel: ObservableObject {
         )
         if let shell = ThreeJSGeometry.lineSegments(pair.shell, color: ThreeJSGeometry.hex(0x00ffcc), opacity: 0.9) {
             shell.name = "mazeShell"
-            BRPNShaderFX.makeEnergyLine(shell.geometry?.firstMaterial, gain: 0.9, freq: 7)
+            shell.geometry?.materials = [BRPNShaderFX.liquid(ThreeJSGeometry.hex(0x00ffcc), opacity: 0.55)]
             mazeOrbGroup.addChildNode(shell)
         }
         if let pass = ThreeJSGeometry.lineSegments(pair.passages, color: ThreeJSGeometry.hex(0x00d9ff), opacity: 0.4) {
@@ -463,7 +536,7 @@ public final class BRPNSceneViewModel: ObservableObject {
         for pt in solution {
             let pg = SCNSphere(radius: CGFloat(u * 0.22))
             pg.segmentCount = 4
-            pg.materials = [ThreeJSGeometry.basicMat(ThreeJSGeometry.hex(0x00ffff), opacity: 0)]
+            pg.materials = [BRPNShaderFX.liquid(ThreeJSGeometry.hex(0x00ffff), opacity: 0)]
             let mesh = SCNNode(geometry: pg)
             let c = MazeEngine.orbCellCenter(x: pt.x, y: pt.y, z: pt.z, w: w, h: h, d: d, u: u)
             mesh.position = SCNVector3(c.0, c.1, c.2)

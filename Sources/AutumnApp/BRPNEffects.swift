@@ -80,6 +80,44 @@ enum BRPNShaderFX {
         return m
     }
 
+    /// Full liquid metal: subsurface-illuminated, iridescent fresnel,
+    /// flowing energy bands. Everything in the scene wears this.
+    static let liquidFragment = """
+    #pragma arguments
+    float fxHue;
+    #pragma body
+    float3 fxN = normalize(_surface.normal);
+    float3 fxV = normalize(_surface.view);
+    float fxFres = pow(1.0 - clamp(abs(dot(fxN, fxV)), 0.0, 1.0), 2.2);
+    float3 fxL = normalize(float3(0.6, 0.8, 0.7));
+    float fxWrap = pow(clamp((dot(fxN, fxL) + 0.65) / 1.65, 0.0, 1.0), 2.0);
+    float fxBack = pow(clamp(dot(fxV, -fxL) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+    float fxFlow = pow(0.5 + 0.5 * sin((_surface.position.y * 7.0
+        + _surface.position.x * 4.0) - scn_frame.time * 2.2), 6.0);
+    float3 fxIri = 0.5 + 0.5 * cos(6.2831 * (fxFres * 0.7 + fxHue
+        + _surface.position.y * 0.12 + float3(0.0, 0.33, 0.67)));
+    _output.color.rgb = _output.color.rgb * (0.35 + fxWrap * 1.1)
+        + fxIri * fxFres * 0.85 + _output.color.rgb * fxBack * 0.6
+        + _output.color.rgb * fxFlow * 0.55;
+    """
+
+    static func liquid(_ color: UIColor, opacity: CGFloat = 0.85,
+                       hue: Float = 0) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.diffuse.contents = color
+        m.metalness.contents = 0.9
+        m.roughness.contents = 0.15
+        m.emission.contents = color
+        m.isDoubleSided = true
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.transparency = opacity
+        m.shaderModifiers = [.fragment: liquidFragment]
+        m.setValue(NSNumber(value: hue), forKey: "fxHue")
+        return m
+    }
+
     /// Frosted crystal (Phong, translucent, specular) with a luminous rim.
     static func crystal(_ color: UIColor, emissive: CGFloat, shininess: CGFloat) -> SCNMaterial {
         let m = SCNMaterial()
