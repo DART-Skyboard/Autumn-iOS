@@ -162,9 +162,18 @@ struct CallBar: View {
                     Text(chatVM.callStatusLabel)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.white)
-                    Text(chatVM.callTimerLabel + (chatVM.queuedCount > 0 ? " · \(chatVM.queuedCount) queued" : ""))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(themeVM.current.textSecondary)
+                    if chatVM.liveTranscript.isEmpty {
+                        Text(chatVM.callTimerLabel + (chatVM.queuedCount > 0 ? " · \(chatVM.queuedCount) queued" : ""))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(themeVM.current.textSecondary)
+                    } else {
+                        // Interim voice transcript lives here in the
+                        // Listening bar — never in the prompt field.
+                        Text(chatVM.liveTranscript)
+                            .font(.system(size: 12))
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                    }
                 }
                 Spacer()
                 Button { chatVM.toggleCallMute() } label: {
@@ -220,6 +229,11 @@ struct CallOrbOverlay: View {
                 }
                 Text(chatVM.callStatusLabel)
                     .font(.headline).foregroundColor(.white)
+                if !chatVM.liveTranscript.isEmpty {
+                    Text(chatVM.liveTranscript)
+                        .font(.callout).foregroundColor(.white)
+                        .multilineTextAlignment(.center)
+                }
                 Text("Talk, type, or attach — all at once. Collapse keeps the call; only hang-up ends it.")
                     .font(.caption).foregroundColor(themeVM.current.textSecondary)
                     .multilineTextAlignment(.center)

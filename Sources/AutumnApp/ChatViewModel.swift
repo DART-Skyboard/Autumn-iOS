@@ -29,7 +29,6 @@ public final class ChatViewModel: ObservableObject {
     public var debugLogEnabled: Bool {
         UserDefaults.standard.bool(forKey: "autumn.debug.log.v1")
     }
-    private var lastMirroredTranscript = ""
     private var lastSpokenText = ""
     private var lastSpokenAt: Date?
     private func speakReply(_ text: String, emotion: EmotionType) {
@@ -38,7 +37,7 @@ public final class ChatViewModel: ObservableObject {
         tts.speak(text, emotion: emotion)
     }
     /// True when a transcript is Autumn hearing herself (e.g. her
-    /// "tell me more" coming back through the mic into the composer).
+    /// "tell me more" coming back through the mic).
     private func isOwnEcho(_ text: String) -> Bool {
         func norm(_ s: String) -> [String] {
             s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -71,18 +70,7 @@ public final class ChatViewModel: ObservableObject {
     }
     public func resend(_ message: ChatMessage) {
         guard !message.content.isEmpty else { return }
-        if isBusyOrSpeaking && !isSpeaking {
-            promptQueue.append(message.content); queuedCount = promptQueue.count; return
-        }
-        if isSpeaking { tts.stop(); isSpeaking = false }
-        currentSendTask = Task {
-            await self.send(overrideText: message.content)
-            while !self.promptQueue.isEmpty {
-                let next = self.promptQueue.removeFirst()
-                self.queuedCount = self.promptQueue.count
-                await self.send(overrideText: next)
-            }
-        }
+        enqueuePrompt(text: message.content, attachments: [], source: "typed")
     }
 
     // MARK: — Call mode (web autumn-call.js port)
@@ -95,8 +83,48 @@ public final class ChatViewModel: ObservableObject {
     private var callStartedAt: Date?
     private var callTimer: Timer?
     @Published public var callElapsed: TimeInterval = 0
-    private var promptQueue: [String] = []
+    /// Unified ordered allocation queue: voice finals, typed prompts
+    /// and attachment sends all enter here in arrival order. Sources
+    /// keep listening/typing concurrently; dispatch is sequential so
+    /// no source blocks or clobbers another. The composer field is
+    /// text-only — voice never writes into it.
+    struct QueuedPrompt {
+        let text: String
+        let attachments: [ChatAttachment]
+        let source: String // voice | typed | attachment
+    }
+    private var promptQueue: [QueuedPrompt] = []
+    private var queueDraining = false
     private var resumeRemainder: String?
+
+    public func enqueuePrompt(text: String, attachments: [ChatAttachment],
+                              source: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !attachments.isEmpty else { return }
+        // Barge-in: a prompt arriving while Autumn speaks stops her
+        // speech; the prompt still takes its ordered place in queue.
+        if isSpeaking { tts.stop(); isSpeaking = false }
+        promptQueue.append(QueuedPrompt(text: trimmed,
+                                        attachments: attachments,
+                                        source: source))
+        queuedCount = promptQueue.count
+        drainPromptQueue()
+    }
+
+    private func drainPromptQueue() {
+        guard !queueDraining else { return }
+        queueDraining = true
+        currentSendTask = Task {
+            while !self.promptQueue.isEmpty {
+                let next = self.promptQueue.removeFirst()
+                self.queuedCount = self.promptQueue.count
+                await self.send(overrideText: next.text,
+                                overrideAttachments: next.attachments,
+                                source: next.source)
+            }
+            self.queueDraining = false
+        }
+    }
 
     public var callStatusLabel: String {
         if callMuted { return "Muted" }
@@ -132,8 +160,8 @@ public final class ChatViewModel: ObservableObject {
         callExpanded = false
         callTimer?.invalidate()
         callTimer = nil
-        promptQueue.removeAll()
-        queuedCount = 0
+        // Hang-up ends the call only; queued prompts still dispatch.
+        liveTranscript = ""
         if isListening { stopListening() }
         tts.stop()
         isSpeaking = false
@@ -177,8 +205,7 @@ public final class ChatViewModel: ObservableObject {
     }
 
     public func injectAndSend(_ text: String) async {
-        inputText = text
-        await send()
+        enqueuePrompt(text: text, attachments: [], source: "typed")
     }
 
     // MARK: — Send (grammar-first, same loop as web processForChat)
@@ -214,9 +241,11 @@ public final class ChatViewModel: ObservableObject {
         pendingAttachments.removeAll { $0.id == id }
     }
 
-    public func send(overrideText: String? = nil) async {
+    public func send(overrideText: String? = nil,
+                     overrideAttachments: [ChatAttachment]? = nil,
+                     source: String = "prompt") async {
         let text = (overrideText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = overrideText == nil ? pendingAttachments : []
+        let files = overrideAttachments ?? (overrideText == nil ? pendingAttachments : [])
         guard !text.isEmpty || !files.isEmpty else { return }
         if overrideText == nil {
             inputText = ""
@@ -240,7 +269,7 @@ public final class ChatViewModel: ObservableObject {
         // attached without ever surfacing a filename.
         // Shell64 socket: grammar-correct first, allocate by Tool Radian
         // rules, research (Ergo/native), then learn from the interaction.
-        let allocation = Shell64Socket.shared.allocate(text, source: callActive ? "voice" : "prompt")
+        let allocation = Shell64Socket.shared.allocate(text, source: source)
         if debugLogEnabled, let note = allocation.correctionNote, !text.isEmpty {
             messages.append(ChatMessage(role: .assistant, content: note, isInternal: false))
         }
@@ -582,29 +611,21 @@ public final class ChatViewModel: ObservableObject {
     public var isBusyOrSpeaking: Bool { isThinking || isSpeaking }
 
     public func sendTapped() {
-        // Barge-in: while speaking/thinking, immediate-intent prompts
-        // (stop/correction/question/urgency) interrupt and are answered at
-        // once; fold-intent prompts queue in order and dispatch when idle.
-        // Typed sends never end an active call.
-        if isBusyOrSpeaking {
-            let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty && BargeIn.decide(text) == .fold {
-                promptQueue.append(text)
-                queuedCount = promptQueue.count
-                inputText = ""
-                return
-            }
-            if isSpeaking { tts.stop(); isSpeaking = false }
+        // Typed text + pending attachments enter the unified queue in
+        // arrival order with voice finals; neither blocks the other.
+        // Composer is text-only and clears only its own typed content.
+        let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let files = pendingAttachments
+        guard !text.isEmpty || !files.isEmpty else { return }
+        inputText = ""
+        pendingAttachments = []
+        if let editID = editingMessageID,
+           let idx = messages.firstIndex(where: { $0.id == editID }) {
+            messages[idx].content = text
+            editingMessageID = nil
         }
-        currentSendTask = Task {
-            await self.send()
-            // Drain folded prompts in order; resume after interruption.
-            while !self.promptQueue.isEmpty {
-                let next = self.promptQueue.removeFirst()
-                self.queuedCount = self.promptQueue.count
-                await self.send(overrideText: next)
-            }
-        }
+        enqueuePrompt(text: text, attachments: files,
+                      source: files.isEmpty ? "typed" : "attachment")
     }
 
     public func stopProcessingOrSpeaking() {
@@ -679,14 +700,14 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    /// After VAD hangover / transcript stability, auto-send the final in
-    /// call mode — no Send tap. Typed composer text is preserved separately:
-    /// only a mirrored transcript is cleared from the composer.
+    /// After VAD hangover / transcript stability, the voice final posts
+    /// directly as a chat message via the unified queue — no Send tap,
+    /// and the text-only composer is never touched by voice.
     private func scheduleEndpoint(delay: TimeInterval = 0.6) {
         endpointTimer?.invalidate()
         endpointTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.callActive, !self.voiceActive else { return }
+                guard let self, self.isListening, !self.voiceActive else { return }
                 let text = self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 if let changed = self.lastTranscriptChangeAt,
@@ -701,29 +722,16 @@ public final class ChatViewModel: ObservableObject {
 
     private func autoSendVoice(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard callActive, !text.isEmpty else { return }
+        guard !text.isEmpty else { return }
         if text == lastVoiceSentText, let at = lastVoiceSentAt,
            Date().timeIntervalSince(at) < 3 { return }
         lastVoiceSentText = text
         lastVoiceSentAt = Date()
         liveTranscript = ""
-        if inputText == lastMirroredTranscript { inputText = "" }
-        lastMirroredTranscript = ""
         endpointTimer?.invalidate()
-        if isBusyOrSpeaking && !isSpeaking {
-            promptQueue.append(text)
-            queuedCount = promptQueue.count
-        } else {
-            if isSpeaking { tts.stop(); isSpeaking = false }
-            currentSendTask = Task {
-                await self.send(overrideText: text)
-                while !self.promptQueue.isEmpty {
-                    let next = self.promptQueue.removeFirst()
-                    self.queuedCount = self.promptQueue.count
-                    await self.send(overrideText: next)
-                }
-            }
-        }
+        // Straight into the unified queue; composer untouched, typed
+        // draft and pending attachments preserved for their own send.
+        enqueuePrompt(text: text, attachments: [], source: "voice")
         restartRecognition()
     }
 
@@ -788,22 +796,16 @@ public final class ChatViewModel: ObservableObject {
             let text = result.bestTranscription.formattedString
             DispatchQueue.main.async {
                 guard let self else { return }
-                // Live transcript visible in composer; VAD hangover sends
-                // the final in call mode. Echo guard: ignore transcripts
-                // that arrive while TTS speaks unless voice is active.
+                // Interim transcript shows only in the call Listening
+                // bar / orb (liveTranscript) — the prompt field is
+                // text-only and voice bypasses it entirely. Echo guard:
+                // ignore transcripts while TTS speaks unless voice is
+                // active, and never auto-send her own spoken reply.
                 if self.isSpeaking && !self.voiceActive { return }
-                // Echo guard: her own spoken reply must never be
-                // mirrored into the composer or auto-sent as the user.
                 if self.isOwnEcho(text) { return }
                 self.liveTranscript = text
-                // Mirror into the composer only when it holds nothing the
-                // user typed separately.
-                if self.inputText.isEmpty || self.inputText == self.lastMirroredTranscript {
-                    self.inputText = text
-                    self.lastMirroredTranscript = text
-                }
                 self.lastTranscriptChangeAt = Date()
-                if self.callActive && !text.isEmpty {
+                if !text.isEmpty {
                     if result.isFinal {
                         self.autoSendVoice(text)
                     } else {

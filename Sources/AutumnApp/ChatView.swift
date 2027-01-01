@@ -262,10 +262,31 @@ struct InputBar: View {
     @State private var photoPickerItems: [PhotosPickerItem] = []
     @State private var composerHeight: CGFloat = 40
     @State private var showConnectors = false
+    @State private var stackExpanded = false
 
     private var canSend: Bool {
         !chatVM.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !chatVM.pendingAttachments.isEmpty
+    }
+
+    private func stackButton(icon: String, label: String,
+                             tint: Color? = nil,
+                             action: @escaping () -> Void) -> some View {
+        let btn: CGFloat = compact ? 30 : 36
+        return Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                stackExpanded = false
+            }
+            action()
+        } label: {
+            Image(systemName: icon)
+                .foregroundColor(tint ?? themeVM.current.accent)
+                .frame(width: btn, height: btn)
+                .background(themeVM.current.surface)
+                .cornerRadius(btn / 2)
+                .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+        }
+        .accessibilityLabel(label)
     }
 
     var body: some View {
@@ -302,62 +323,63 @@ struct InputBar: View {
         // Keyboard collapse lives ONLY on the composer's own inputAccessoryView
         // (AskAutumnComposer) — do not float a chevron chip above Ask Autumn.
         HStack(spacing: leadingSpacing) {
-            Button {
-                chatVM.toggleListening()
-            } label: {
-                Image(systemName: chatVM.isListening ? "mic.fill" : "mic")
-                    .foregroundColor(chatVM.isListening ? .red : themeVM.current.accent)
-                    .frame(width: btn, height: btn)
-                    .background(themeVM.current.surface)
-                    .cornerRadius(btn / 2)
+            // Plus stack: the five circular actions (mic, call,
+            // connectors, attach, fx) collapse into one + button.
+            // Tap + expands a vertical stack of circles, slightly
+            // overlapping, with NO background panel; picking one runs
+            // it and collapses; tapping elsewhere collapses.
+            ZStack(alignment: .bottom) {
+                if stackExpanded {
+                    VStack(spacing: -8) {
+                        stackButton(icon: "function", label: "Math Solver") {
+                            appNav.showMathSolver = true
+                        }
+                        stackButton(icon: "paperclip", label: "Attach") {
+                            showAttachMenu = true
+                        }
+                        stackButton(icon: "puzzlepiece.extension.fill", label: "Connectors") {
+                            showConnectors = true
+                        }
+                        stackButton(icon: chatVM.callActive ? "phone.down.fill" : "phone.fill",
+                                    label: chatVM.callActive ? "Hang up" : "Start voice call",
+                                    tint: chatVM.callActive ? .red : nil) {
+                            chatVM.toggleCall()
+                        }
+                        stackButton(icon: chatVM.isListening ? "mic.fill" : "mic",
+                                    label: "Voice input",
+                                    tint: chatVM.isListening ? .red : nil) {
+                            chatVM.toggleListening()
+                        }
+                    }
+                    .offset(y: -(btn + 4))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        stackExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .rotationEffect(.degrees(stackExpanded ? 45 : 0))
+                        .foregroundColor(themeVM.current.accent)
+                        .frame(width: btn, height: btn)
+                        .background(themeVM.current.surface)
+                        .cornerRadius(btn / 2)
+                }
+                .accessibilityLabel(stackExpanded ? "Close actions" : "More actions")
             }
-
-            Button { chatVM.toggleCall() } label: {
-                Image(systemName: chatVM.callActive ? "phone.down.fill" : "phone.fill")
-                    .foregroundColor(chatVM.callActive ? .red : themeVM.current.accent)
-                    .frame(width: btn, height: btn)
-                    .background(themeVM.current.surface)
-                    .cornerRadius(btn / 2)
-            }
-            .accessibilityLabel(chatVM.callActive ? "Hang up" : "Start voice call")
-
-            Button { showConnectors = true } label: {
-                Image(systemName: "puzzlepiece.extension.fill")
-                    .foregroundColor(themeVM.current.accent)
-                    .frame(width: btn, height: btn)
-                    .background(themeVM.current.surface)
-                    .cornerRadius(btn / 2)
-            }
-            .accessibilityLabel("Connectors")
+            .zIndex(2)
             .sheet(isPresented: $showConnectors) {
                 ConnectorsSheet()
                     .environmentObject(chatVM)
                     .environmentObject(themeVM)
             }
 
-            Button { showAttachMenu = true } label: {
-                Image(systemName: "paperclip")
-                    .foregroundColor(themeVM.current.accent)
-                    .frame(width: btn, height: btn)
-                    .background(themeVM.current.surface)
-                    .cornerRadius(btn / 2)
-            }
-            .accessibilityLabel("Attach")
-
-            Button { appNav.showMathSolver = true } label: {
-                Text("fx")
-                    .font(.system(size: 13, weight: .bold, design: .serif)).italic()
-                    .foregroundColor(themeVM.current.accent)
-                    .frame(width: btn, height: btn)
-                    .background(themeVM.current.surface)
-                    .cornerRadius(btn / 2)
-            }
-            .accessibilityLabel("Math Solver")
-
             AskAutumnComposer(
                 text: $chatVM.inputText,
                 accent: UIColor.fromSwiftUI(themeVM.current.accent),
-                onSubmit: { chatVM.isBusyOrSpeaking ? chatVM.stopProcessingOrSpeaking() : chatVM.sendTapped() },
+                onSubmit: { chatVM.sendTapped() },
                 measuredHeight: $composerHeight
             )
             .frame(height: composerHeight)
@@ -372,15 +394,17 @@ struct InputBar: View {
             .layoutPriority(1)
 
             Button {
-                if chatVM.isBusyOrSpeaking {
-                    chatVM.stopProcessingOrSpeaking()
-                } else {
+                // Typed sends join the unified queue even while Autumn
+                // thinks/speaks; stop only when nothing is typed.
+                if canSend {
                     chatVM.sendTapped()
+                } else if chatVM.isBusyOrSpeaking {
+                    chatVM.stopProcessingOrSpeaking()
                 }
             } label: {
-                Image(systemName: chatVM.isBusyOrSpeaking ? "stop.circle.fill" : "arrow.up.circle.fill")
+                Image(systemName: (!canSend && chatVM.isBusyOrSpeaking) ? "stop.circle.fill" : "arrow.up.circle.fill")
                     .font(.system(size: 34))
-                    .foregroundColor(chatVM.isBusyOrSpeaking ? Color(hex: "#ff4466") : (canSend ? themeVM.current.accent : themeVM.current.textSecondary))
+                    .foregroundColor((!canSend && chatVM.isBusyOrSpeaking) ? Color(hex: "#ff4466") : (canSend ? themeVM.current.accent : themeVM.current.textSecondary))
             }
             .disabled(!chatVM.isBusyOrSpeaking && !canSend)
             .padding(.leading, compact ? 4 : 0)
@@ -392,6 +416,19 @@ struct InputBar: View {
         .overlay(
             Rectangle().frame(height: 1).foregroundColor(themeVM.current.accent.opacity(0.15)),
             alignment: .top
+        )
+        .background(
+            Group {
+                if stackExpanded {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation { stackExpanded = false }
+                        }
+                        .frame(width: 2000, height: 2000)
+                        .offset(y: -900)
+                }
+            }
         )
         .confirmationDialog("Attach", isPresented: $showAttachMenu, titleVisibility: .visible) {
             Button("Photo Library") { showPhotosPicker = true }
