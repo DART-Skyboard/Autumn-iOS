@@ -142,7 +142,7 @@ public struct StarOverlay: View {
                 status = "AUTUMN HELD IT THIS TIME"
             }
             thought = ""
-            try? await Task.sleep(nanoseconds: 900_000_000)
+            // Closes immediately as the star geometry sends out.
             if appNav.rightTab == .star { appNav.rightTab = .none }
         }
     }

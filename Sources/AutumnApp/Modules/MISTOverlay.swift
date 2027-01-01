@@ -248,10 +248,9 @@ public struct MISTOverlay: View {
     /// which stays mounted and processing in the shell — is fully
     /// visible while the level shapes spawn and travel.
     private func hideModuleSoon() {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            if appNav.rightTab == .mist { appNav.rightTab = .none }
-        }
+        // Closes IMMEDIATELY at the completion instant as geometry
+        // sends out — no delay. Scene stays open processing visibly.
+        if appNav.rightTab == .mist { appNav.rightTab = .none }
     }
 }
 
