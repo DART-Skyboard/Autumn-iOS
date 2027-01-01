@@ -87,8 +87,18 @@ public enum AutumnAudioSession {
         let s = AVAudioSession.sharedInstance()
         do {
             if clients.contains(.dictation) || clients.contains(.shazam) {
-                // Mic needed. Mix (do not duck) so the user's music keeps its level.
-                try s.setCategory(.playAndRecord, mode: .default,
+                // Mic needed. .voiceChat = system voice-processing IO:
+                // acoustic echo cancellation so Autumn's own TTS is
+                // removed from the mic signal and recognition stays
+                // live while she speaks. Mix (do not duck) so other
+                // apps (Grok etc.) keep sharing the stream.
+                if s.category == .playAndRecord && s.mode == .voiceChat {
+                    // Already configured for mic: TTS starting/stopping
+                    // must NOT reconfigure the session — that interrupts
+                    // the audio engine and cuts recognition mid-call.
+                    return true
+                }
+                try s.setCategory(.playAndRecord, mode: .voiceChat,
                                   options: [.mixWithOthers, .allowBluetooth, .defaultToSpeaker])
             } else if clients == [.speech] {
                 try s.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])

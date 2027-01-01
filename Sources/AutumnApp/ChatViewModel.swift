@@ -784,14 +784,14 @@ public final class ChatViewModel: ObservableObject {
         }
         // Echo handling: while Autumn speaks, require much louder input
         // (real barge-in) before treating it as user speech.
-        let echoBoost: Float = isSpeaking ? 2.0 : 1.0 // mic stays live during TTS; echo handled by transcript overlap, not by deafening VAD
+        let echoBoost: Float = 1.0 // AEC (voiceChat + voice-processing IO) removes her echo; VAD never deafens during TTS
         let onThreshold = max(noiseFloor * 4, 0.012) * echoBoost
         let offThreshold = max(noiseFloor * 2, 0.006) * echoBoost
         let now = Date()
         if !voiceActive && rms > onThreshold {
             // Brief-noise rejection: require sustained level ~250ms.
             if speechStartedAt == nil { speechStartedAt = now }
-            if let start = speechStartedAt, now.timeIntervalSince(start) >= 0.25 {
+            if let start = speechStartedAt, now.timeIntervalSince(start) >= 0.12 {
                 voiceActive = true
                 lastSpeechAt = now
                 if isSpeaking {
@@ -914,6 +914,12 @@ public final class ChatViewModel: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         let node = audioEngine.inputNode
+        // Voice-processing IO (AEC/NS/AGC) on the input node: her TTS
+        // is cancelled from the mic signal, recognition keeps running
+        // while she speaks, barge-in works. Must be set while stopped.
+        if !audioEngine.isRunning {
+            try? node.setVoiceProcessingEnabled(true)
+        }
         node.installTap(onBus: 0, bufferSize: 1024, format: node.outputFormat(forBus: 0)) { [weak self] buf, _ in
             request.append(buf)
             // RMS level for VAD.
