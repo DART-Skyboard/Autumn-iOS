@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Speech
+import Vision
 import LEATRCore
 import AutumnServices
 
@@ -338,9 +339,78 @@ public final class ChatViewModel: ObservableObject {
         // Explicit HF/Ergo request actually consults the connector —
         // public connect + manifest for guests, no login required —
         // instead of merely naming it. (web 7c22599)
-        if IntentRouter.explicitSource(allocation.correctedText) == "ergo",
-           !ErgoConnector.shared.connected {
+        // Lean on Ergo/HF: explicit request, instruction/preference,
+        // open conversation, attachments, or standing preference all
+        // consult the public connector (no login required).
+        let leanErgo = IntentRouter.explicitSource(allocation.correctedText) == "ergo"
+            || intent == .instruction || intent == .conversation
+            || !files.isEmpty
+            || (IntentRouter.sourcePreference()?["lean"] as? String) == "ergo"
+        if leanErgo, !ErgoConnector.shared.connected {
             await ErgoConnector.shared.connect()
+        }
+        // Attachment utilization: analyse concepts/palette/composition
+        // (+ OCR text) and answer conversationally from that material,
+        // varied per image — never the same generic deflection.
+        // Generation requests fall through to existing paths; making
+        // media stays with the user's Intuition/FRAX tool.
+        if !files.isEmpty,
+           text.range(of: #"\b(generate|create|draw|paint|render|make me|new version|variation)\b"#,
+                      options: [.regularExpression, .caseInsensitive]) == nil {
+            isThinking = true
+            sentienceState = .thinking
+            let reply = await Self.attachmentReply(files: files, prompt: text)
+            Shell64Socket.shared.learn(allocation.states)
+            JournalCognition.shared.observe(
+                allocation.correctedText.isEmpty
+                    ? "attachment: " + kindSummary : allocation.correctedText,
+                allocation: allocation)
+            let clean = IntentRouter.stripMeta(reply)
+            messages.append(ChatMessage(role: .assistant, content: clean))
+            isThinking = false
+            sentienceState = .idle
+            speakReply(clean, emotion: currentEmotion)
+            autosaveIfNeeded()
+            return
+        }
+        // Open conversation / instruction: substantive compose leaning
+        // on Ergo + reference material (assimilation retrieval woven
+        // in), never GrammarEngine deflection or greeting reset.
+        if intent == .conversation || intent == .instruction {
+            isThinking = true
+            sentienceState = .thinking
+            var material: [String] = []
+            if intent == .conversation {
+                var research = Assimilation.Research()
+                research.journalTexts = JournalCognition.shared.entries
+                    .compactMap { $0.text }.suffix(20).map { $0 }
+                if ErgoConnector.shared.connected {
+                    research.ergoTexts = ["Ergo Shell64 is connected with "
+                        + "\(ErgoConnector.shared.shardCount ?? 65) shards of decoded index material."]
+                }
+                let got = Assimilation.retrieve(
+                    prompt: allocation.correctedText, intent: intent,
+                    research: research)
+                material = got.items.map { $0.text }
+            }
+            let reply = intent == .instruction
+                ? IntentRouter.composeInstructionAck(prompt: allocation.correctedText)
+                : IntentRouter.composeOpen(
+                    prompt: allocation.correctedText, material: material,
+                    seedHint: "native:\(Shell64Socket.shared.learnedCount)"
+                        + ";ergo:\(ErgoConnector.shared.connected)")
+            Shell64Socket.shared.learn(allocation.states)
+            JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+            if let insight = JournalCognition.shared.reflect() {
+                messages.append(ChatMessage(role: .assistant, content: insight, isInternal: true))
+            }
+            let clean = IntentRouter.stripMeta(reply)
+            messages.append(ChatMessage(role: .assistant, content: clean))
+            isThinking = false
+            sentienceState = .idle
+            speakReply(clean, emotion: currentEmotion)
+            autosaveIfNeeded()
+            return
         }
         // Assimilation (web cfee0d3): retrieve from training-tree
         // library index + topic packs + journal + native + Ergo,
@@ -451,6 +521,34 @@ public final class ChatViewModel: ObservableObject {
                         + (ErgoConnector.shared.connected ? "; Ergo consulted." : "."),
                     isInternal: false))
             }
+            let clean = IntentRouter.stripMeta(reply)
+            messages.append(ChatMessage(role: .assistant, content: clean))
+            isThinking = false
+            sentienceState = .idle
+            speakReply(clean, emotion: currentEmotion)
+            autosaveIfNeeded()
+            return
+        }
+
+        // Thin factual material: sources may have been consulted
+        // (Ergo/native) but nothing entered compose — that was the
+        // deflection bug. Compose substantively from open material
+        // instead of falling through to a generic GrammarEngine reply.
+        if intent == .factual {
+            isThinking = true
+            sentienceState = .thinking
+            var research = Assimilation.Research()
+            research.journalTexts = JournalCognition.shared.entries
+                .compactMap { $0.text }.suffix(20).map { $0 }
+            let got = Assimilation.retrieve(
+                prompt: allocation.correctedText, intent: intent,
+                research: research)
+            let reply = IntentRouter.composeOpen(
+                prompt: allocation.correctedText,
+                material: got.items.map { $0.text },
+                seedHint: "ergo:\(ErgoConnector.shared.connected)")
+            Shell64Socket.shared.learn(allocation.states)
+            JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
             let clean = IntentRouter.stripMeta(reply)
             messages.append(ChatMessage(role: .assistant, content: clean))
             isThinking = false
@@ -905,4 +1003,109 @@ extension Notification.Name {
     static let autumnAshStar = Notification.Name("autumnAshStar")
     static let autumnLatexCanvas = Notification.Name("autumnLatexCanvas")
     static let autumnMathSolver = Notification.Name("autumnMathSolver")
+}
+
+
+// MARK: - Attachment concept analysis (Ergo/reference feeding layer)
+// Real on-device extraction: palette, brightness, edge density,
+// aspect, OCR text. Concepts condense into journal/native and are
+// the training-source interface for Intuition/FRAX; generation
+// itself remains the user's own tool.
+extension ChatViewModel {
+    static func colorName(r: Double, g: Double, b: Double) -> String {
+        let mx = max(r, g, b), mn = min(r, g, b)
+        if mx < 0.15 { return "near-black" }
+        if mn > 0.84 { return "soft white" }
+        if mx - mn < 0.09 { return mx > 0.59 ? "pale grey" : "charcoal grey" }
+        var h: Double
+        if mx == r { h = (g - b) / (mx - mn) * 60 }
+        else if mx == g { h = 120 + (b - r) / (mx - mn) * 60 }
+        else { h = 240 + (r - g) / (mx - mn) * 60 }
+        if h < 0 { h += 360 }
+        let names: [(Double, String)] = [(15, "warm red"), (45, "amber orange"),
+            (70, "golden yellow"), (95, "leaf green"), (150, "emerald green"),
+            (185, "teal"), (215, "sky blue"), (255, "deep blue"),
+            (290, "violet"), (330, "magenta pink"), (361, "warm red")]
+        for (limit, name) in names where h < limit {
+            return (mx < 0.43 ? "deep " : "") + name
+        }
+        return "warm red"
+    }
+
+    static func attachmentReply(files: [ChatAttachment], prompt: String) async -> String {
+        let first = files[0]
+        let kind = first.kind.rawValue
+        var colors: [String] = []
+        var brightness: Double? = nil
+        var edgeDensity: Double? = nil
+        var width = 0, height = 0
+        var concepts: [String] = []
+        var ocr: String? = nil
+        let nameLc = first.fileName.lowercased()
+        if nameLc.contains("screenshot") { concepts.append("screenshot") }
+        else if first.kind == .image { concepts.append("photograph") }
+        if first.kind == .image,
+           let img = UIImage(contentsOfFile: first.fileURL.path),
+           let cg = img.cgImage {
+            width = cg.width; height = cg.height
+            let W = 48
+            let H = max(1, min(96, Int(48.0 * Double(height) / Double(max(width, 1)))))
+            var pixels = [UInt8](repeating: 0, count: W * H * 4)
+            if let ctx = CGContext(data: &pixels, width: W, height: H,
+                bitsPerComponent: 8, bytesPerRow: W * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+                var buckets: [String: Int] = [:]
+                var bright = 0.0, sat = 0.0, edges = 0
+                let n = W * H
+                for i in 0..<n {
+                    let r = Double(pixels[i * 4]) / 255
+                    let g = Double(pixels[i * 4 + 1]) / 255
+                    let b = Double(pixels[i * 4 + 2]) / 255
+                    buckets[colorName(r: r, g: g, b: b), default: 0] += 1
+                    bright += (r + g + b) / 3
+                    let mx = max(r, g, b), mn = min(r, g, b)
+                    sat += mx > 0 ? (mx - mn) / mx : 0
+                    if i % W < W - 1 {
+                        let j = (i + 1) * 4
+                        let d = abs(Int(pixels[i * 4]) - Int(pixels[j]))
+                            + abs(Int(pixels[i * 4 + 1]) - Int(pixels[j + 1]))
+                            + abs(Int(pixels[i * 4 + 2]) - Int(pixels[j + 2]))
+                        if d > 90 { edges += 1 }
+                    }
+                }
+                brightness = bright / Double(n)
+                edgeDensity = Double(edges) / Double(max(1, n - H))
+                colors = buckets.sorted { $0.value > $1.value }
+                    .filter { Double($0.value) / Double(n) > 0.04 }
+                    .prefix(4).map { $0.key }
+                if height > Int(Double(width) * 1.6) { concepts.append("portrait framing") }
+                if (edgeDensity ?? 0) > 0.16 { concepts.append("fine detail") }
+                if sat / Double(n) > 0.45 { concepts.append("vivid colour") }
+                if (brightness ?? 1) < 0.32 { concepts.append("low light") }
+                if (brightness ?? 0) > 0.62 { concepts.append("bright scene") }
+            }
+            // OCR: read screenshot/photo text on-device.
+            ocr = await withCheckedContinuation { cont in
+                let req = VNRecognizeTextRequest { request, _ in
+                    let lines = (request.results as? [VNRecognizedTextObservation] ?? [])
+                        .compactMap { $0.topCandidates(1).first?.string }
+                    cont.resume(returning: lines.isEmpty ? nil
+                        : lines.prefix(6).joined(separator: " "))
+                }
+                req.recognitionLevel = .fast
+                let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+                DispatchQueue.global(qos: .userInitiated).async {
+                    try? handler.perform([req])
+                }
+            }
+            if ocr != nil { concepts.append("readable text") }
+        }
+        return IntentRouter.composeAttachmentReply(
+            kind: kind, count: files.count, colors: colors,
+            brightness: brightness, edgeDensity: edgeDensity,
+            width: width, height: height, concepts: concepts,
+            ocrText: ocr, prompt: prompt)
+    }
 }
