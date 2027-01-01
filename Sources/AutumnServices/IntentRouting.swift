@@ -93,6 +93,12 @@ public enum IntentRouter {
                 .trimmingCharacters(in: .whitespaces)
             return .definition(term: (term?.isEmpty == true) ? nil : term)
         }
+        // Recap phrasings (web cfee0d3): never deflect when a story
+        // exists; derive from the actual last story shown.
+        if matches(#"\b(what was|what is|what's) (the|that|your) (story|poem|joke) about\b"#, lc)
+            || matches(#"^\s*(what was that about|what was it about|recap|summarize( it| that)?|what happened)\s*[.?!]*$"#, lc) {
+            return .followup
+        }
         // "Tell me what microphones are" / "What are black holes?"
         // are topic questions (web 8ca385d), not conversation.
         if let tm = firstCapture(#"^\s*(?:please\s+)?tell me\s+what\s+(.+?)\s+(?:are|is|was|were)\s*[.?!]*$"#, text)
@@ -146,6 +152,22 @@ public enum IntentRouter {
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: lastCreativeKey)
         }
+    }
+    /// Assimilation-composed creative pieces remember their actual
+    /// hero/gift/place so recap derives from the story shown.
+    public static func rememberAssimilatedCreative(form: String, topic: String?,
+        bedtime: Bool, text: String, hero: String?, gift: String?, place: String?) {
+        rememberCreative(form: form, topic: topic, bedtime: bedtime,
+                         text: text, hero: hero, gift: gift, place: place)
+    }
+    public static var hasLastCreative: Bool { recallCreative() != nil }
+    /// A story visible in chat but not in stored context (older
+    /// build / cleared defaults) still recaps, never deflects.
+    public static func rememberExternalCreative(text: String) {
+        guard recallCreative() == nil, !text.isEmpty else { return }
+        rememberCreative(form: "story", topic: nil,
+                         bedtime: matches("drifted off to sleep|bedtime", text),
+                         text: text)
     }
     private static func recallCreative() -> LastCreative? {
         if let lastCreativeMemory { return lastCreativeMemory }

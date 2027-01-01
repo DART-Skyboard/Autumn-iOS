@@ -60,6 +60,9 @@ targets:
       - path: Sources/AutumnApp/Resources/NLP
         type: folder
         buildPhase: resources
+      - path: Sources/AutumnApp/Resources/library-index.json
+        type: file
+        buildPhase: resources
       - path: Sources/AutumnApp/Resources/elements.json
         type: file
         buildPhase: resources

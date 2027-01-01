@@ -289,6 +289,73 @@ public final class ChatViewModel: ObservableObject {
            !ErgoConnector.shared.connected {
             await ErgoConnector.shared.connect()
         }
+        // Assimilation (web cfee0d3): retrieve from training-tree
+        // library index + topic packs + journal + native + Ergo,
+        // compose FROM that material. Creator questions keep the
+        // direct-answer path below; thin material falls through.
+        if intent.kind == "creative" || intent.kind == "definition"
+            || (intent == .factual
+                && IntentRouter.creatorQuestion(allocation.correctedText) == nil) {
+            var research = Assimilation.Research()
+            research.journalTexts = JournalCognition.shared.entries
+                .compactMap { $0.text }.suffix(20).map { $0 }
+            let knownNow = Shell64Socket.shared.knownStates(matching: allocation)
+            if !knownNow.isEmpty {
+                research.nativeTexts = ["The native index remembers "
+                    + knownNow.map { $0.notation }.joined(separator: ", ") + "."]
+            }
+            if ErgoConnector.shared.connected {
+                research.ergoTexts = ["Ergo Shell64 is connected with "
+                    + "\(ErgoConnector.shared.shardCount ?? 65) shards of decoded index material."]
+            }
+            if let built = Assimilation.compose(
+                prompt: allocation.correctedText, intent: intent,
+                research: research,
+                seedHint: "native:\(Shell64Socket.shared.learnedCount)") {
+                isThinking = true
+                sentienceState = .thinking
+                if case let .creative(form, topic, bedtime) = intent {
+                    IntentRouter.rememberAssimilatedCreative(
+                        form: form, topic: built.topic ?? topic,
+                        bedtime: bedtime, text: built.text,
+                        hero: built.hero, gift: built.gift, place: built.place)
+                }
+                // Condense interaction back into journal + native.
+                Shell64Socket.shared.learn(allocation.states)
+                JournalCognition.shared.observe(allocation.correctedText, allocation: allocation)
+                if let insight = JournalCognition.shared.reflect() {
+                    messages.append(ChatMessage(role: .assistant, content: insight, isInternal: true))
+                }
+                if debugLogEnabled {
+                    let prov = built.material.items.map { $0.source }
+                    let refs = built.material.libRefs.prefix(3)
+                        .map { "\($0.tree)/\($0.topic): \($0.title)" }
+                    messages.append(ChatMessage(role: .assistant,
+                        content: "Assimilated from: "
+                            + Array(Set(prov)).sorted().joined(separator: ", ")
+                            + "; library refs \(Assimilation.libraryRefCount)"
+                            + (refs.isEmpty ? "" : "; " + refs.joined(separator: " | "))
+                            + (built.material.trees.isEmpty ? ""
+                               : "; trees " + built.material.trees.joined(separator: ",")),
+                        isInternal: false))
+                }
+                let clean = IntentRouter.stripMeta(built.text)
+                messages.append(ChatMessage(role: .assistant, content: clean))
+                isThinking = false
+                sentienceState = .idle
+                tts.speak(clean, emotion: currentEmotion)
+                autosaveIfNeeded()
+                return
+            }
+        }
+        // Recap reliability: a story visible in chat recaps even if
+        // stored context was cleared.
+        if intent == .followup, !IntentRouter.hasLastCreative,
+           let shown = messages.last(where: {
+               $0.role == .assistant && $0.content.contains("Once upon a time")
+           }) {
+            IntentRouter.rememberExternalCreative(text: shown.content)
+        }
         // Factual direct answer from static core facts first
         // (e.g. "Who wrote Romeo and Juliet?" -> Shakespeare),
         // before any lookup extract can recite an adaptation.

@@ -62,6 +62,12 @@ struct AutumnApp: App {
                         await journalVM.loadFromCoreData()
                         AutumnAutonomy.shared.scheduleAll()
                         await MISTModule.shared.refresh()
+                        // Assimilation dynamic sync: shipped library
+                        // index for guests; admin token also checks
+                        // leatr-ash Training tree catalogs and
+                        // condenses new refs into journal + native.
+                        Assimilation.loadLibraryIndex()
+                        _ = await Assimilation.syncLibrary()
                     }
                 }
                 .onChange(of: authVM.githubUsername) { _ in
