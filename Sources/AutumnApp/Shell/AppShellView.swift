@@ -148,7 +148,11 @@ public struct AppShellView: View {
         VStack(spacing: 0) {
             topBar
             sceneStage
-            belowSceneStack(chatMax: min(320, max(220, size.height * 0.34)))
+            // Scene/chat rebalance: banner + Ash Canvas bar sit higher,
+            // chat gets ~46% of height (was 34%/320 cap); sceneStage is
+            // flexible so the 3D scene shrinks to share — controls keep
+            // their size, nothing overlaps or cramps.
+            belowSceneStack(chatMax: min(460, max(300, size.height * 0.46)))
         }
     }
 
