@@ -83,13 +83,25 @@ struct ALCStudioView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 ZStack(alignment: .bottomLeading) {
-                    Image("HarpmakerV")
+                    Image("ALCScene")
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 120, height: 120)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(purple.opacity(0.3), lineWidth: 1))
+                        .frame(width: 140, height: 140)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(purple.opacity(0.35), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                        .accessibilityLabel("Afterlife Crossing scene: two mercury spheres, a poster stand, a pocket watch navigation desk, and a pantry seasoning dripbox")
+                    Image("HarpmakerV")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 64, height: 80)
+                        .rotationEffect(.degrees(-3))
+                        .shadow(color: Color.orange.opacity(0.45), radius: 8)
+                        .offset(x: -14, y: 22)
+                        .accessibilityHidden(true)
                 }
+                .padding(.leading, 10)
+                .padding(.bottom, 16)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("“From the same where what is left off / what begins the same as itself where it won't begin.”")
                         .font(.system(size: 12).italic())
@@ -186,7 +198,7 @@ struct ALCStudioView: View {
                 .font(.system(size: 12))
                 .foregroundColor(Color(hex: "#c8aaff").opacity(0.6))
             HStack {
-                TextField("e.g. Justin Craig Venable", text: $namo.query)
+                TextField("Enter a full name — first middle last", text: $namo.query)
                     .textFieldStyle(.plain)
                     .foregroundColor(.white)
                     .padding(8)
@@ -339,7 +351,7 @@ final class ALCCalculator: ObservableObject {
 
 @MainActor
 final class NamoEngine: ObservableObject {
-    @Published var query = "Justin Craig Venable"
+    @Published var query = ""
     @Published var status = ""
     @Published var fOrig: [String: [String]] = ["low": [], "moderate": [], "high": []]
     @Published var mOrig: [String: [String]] = ["low": [], "moderate": [], "high": []]
