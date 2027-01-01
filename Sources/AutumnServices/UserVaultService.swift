@@ -456,6 +456,38 @@ public enum AutumnMemorySync {
         )
         if selfOK { ashBits.append("selfmodel") }
 
+        // Autumn's own journal/modules state -> private leatr-ash.
+        // Structural only (counts/ids, no raw user text); admin-gated:
+        // only the admin account writes Autumn's shared state.
+        if user.lowercased() == AutumnConfig.adminUsername {
+            let starred = (UserDefaults.standard.data(forKey: "_as_starred"))
+                .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+            let modules: [String: Any] = [
+                "platform": "ios",
+                "updated": ISO8601DateFormatter().string(from: Date()),
+                "shardStarredContacts": starred,
+                "optimizeCount": optimizeCount,
+                "hasMath": mathPayload != nil,
+                "sid": sessionUID
+            ]
+            if await AutumnGASClient.shared.ashwriteReplace(
+                path: "ashtree/modules/state.json", uid: user,
+                payload: modules, message: "modules: ios sync state") {
+                ashBits.append("modules")
+            }
+            let journalState: [String: Any] = [
+                "platform": "ios",
+                "updated": ISO8601DateFormatter().string(from: Date()),
+                "optimizeCount": optimizeCount,
+                "sid": sessionUID
+            ]
+            if await AutumnGASClient.shared.ashwriteReplace(
+                path: "ashtree/sentient/journal-state.json", uid: user,
+                payload: journalState, message: "journal: ios sync state") {
+                ashBits.append("journal")
+            }
+        }
+
         var parts = ["Data saved"]
         if mathPayload != nil { parts.append("math snapshot") }
         if optimizeCount > 0 {
@@ -507,12 +539,22 @@ public enum AutumnSettingsSync {
         if let v = UserDefaults.standard.string(forKey: palettesKey) { s["palettes"] = v }
         if let v = UserDefaults.standard.string(forKey: paletteKey) { s["palette"] = v }
         if let v = UserDefaults.standard.string(forKey: artKey) { s["art"] = v }
+        s["updatedAt"] = UserDefaults.standard.double(forKey: "_aut_settings_ts")
         return s
     }
 
     /// Last-saved vault settings win on load — write into UserDefaults then notify UI.
     @MainActor
     public static func applyFromVault(_ settings: [String: Any]) {
+        // Stale-vault guard: a snapshot older than the last local change
+        // must never clobber the user's current theme/profile (this is
+        // how a crash + relaunch once replaced Coral with Neon Dusk).
+        let remoteTs = (settings["updatedAt"] as? NSNumber)?.doubleValue ?? 0
+        let localTs = UserDefaults.standard.double(forKey: "_aut_settings_ts")
+        if remoteTs > 0, localTs > remoteTs { return }
+        if remoteTs > 0 {
+            UserDefaults.standard.set(remoteTs, forKey: "_aut_settings_ts")
+        }
         if let theme = settings["theme"] as? String, !theme.isEmpty {
             UserDefaults.standard.set(theme, forKey: themeKey)
         }
@@ -538,6 +580,7 @@ public enum AutumnSettingsSync {
     /// Mark local prefs dirty and notify listeners (AutumnApp schedules vault write).
     @MainActor
     public static func noteLocalChange() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "_aut_settings_ts")
         dirty = true
         NotificationCenter.default.post(name: localChangeNotification, object: nil)
     }

@@ -341,7 +341,13 @@ public struct AutumnPalette: Codable, Identifiable, Equatable {
         id: "builtin-neon-dusk", name: "NEON DUSK", bg1: "#05070d", bg2: "#14203a", accent: "#00e5ff",
         ui: AutumnPaletteUI(on: true, surface: "#0a1a3a", surface2: "#3a0f4a", button: "#0074ff", button2: "#7a1fd0",
                             glow: "#00e5ff", border: "#7ecfff", opacity: 58, blur: 20, style: .gradient, angle: 135))
-    public static let builtIns: [AutumnPalette] = [neonDusk]
+    /// The user's Coral theme, seeded built-in so it survives any
+    /// palette-list loss (crash/update) and is always restorable.
+    public static let coral = AutumnPalette(
+        id: "builtin-coral", name: "CORAL", bg1: "#ffdb3d", bg2: "#ff3e00", accent: "#ff3e00",
+        ui: AutumnPaletteUI(on: true, surface: "#ffdb3d", surface2: "#ff3e00", button: "#ff3e00", button2: "#ffdb3d",
+                            glow: "#ffdb3d", border: "#ff3e00", opacity: 31, blur: 4, style: .gradient, angle: 135))
+    public static let builtIns: [AutumnPalette] = [coral, neonDusk]
     public var isBuiltIn: Bool { id.hasPrefix("builtin-") }
     public var c1: Color { Color(hex: bg1) }
     public var c2: Color { Color(hex: bg2) }
@@ -442,6 +448,7 @@ public final class ThemeViewModel: ObservableObject {
         didSet {
             guard oldValue != current else { return }
             UserDefaults.standard.set(current.key, forKey: AutumnSettingsSync.themeKey)
+            persistThemeState()
             if !suppressVaultNote { AutumnSettingsSync.noteLocalChange() }
         }
     }
@@ -450,6 +457,7 @@ public final class ThemeViewModel: ObservableObject {
             guard oldValue != scrim else { return }
             let all = AutumnScrim.allCases
             UserDefaults.standard.set(all.firstIndex(of: scrim) ?? 0, forKey: AutumnSettingsSync.scrimKey)
+            persistThemeState()
             if !suppressVaultNote { AutumnSettingsSync.noteLocalChange() }
         }
     }
@@ -459,6 +467,7 @@ public final class ThemeViewModel: ObservableObject {
     @Published public private(set) var art: ArtSelection?
 
     public init() {
+        Self.restoreThemeStateFileIfNewer()
         if let k = UserDefaults.standard.string(forKey: AutumnSettingsSync.themeKey),
            let t = AutumnTheme.allCases.first(where: { $0.key == k }) {
             current = t
@@ -469,7 +478,7 @@ public final class ThemeViewModel: ObservableObject {
         let all = AutumnScrim.allCases
         scrim = (n >= 0 && n < all.count) ? all[n] : .frost
         loadPaletteAndArt()
-        if current == .custom && activePalette == nil { current = .void }
+        if current == .custom && activePalette == nil { applyCustom(AutumnPalette.coral) }
     }
 
     // MARK: palettes
@@ -503,6 +512,7 @@ public final class ThemeViewModel: ObservableObject {
             d.set(json, forKey: AutumnSettingsSync.palettesKey)
         }
         if let id = activeCustomID { d.set(id, forKey: AutumnSettingsSync.paletteKey) } else { d.removeObject(forKey: AutumnSettingsSync.paletteKey) }
+        persistThemeState()
         AutumnSettingsSync.noteLocalChange()
     }
 
@@ -659,6 +669,46 @@ public final class ThemeViewModel: ObservableObject {
     }
 
     /// Apply theme/scrim from UserDefaults after vault restore (last saved wins).
+    // MARK: durable theme state (crash/update-proof)
+    /// Write-through backup outside UserDefaults: a crash can lose an
+    /// unflushed defaults write, and a stale vault restore must never
+    /// replace the user's theme. File carries a timestamp; restore
+    /// only applies it when it is newer than the defaults stamp.
+    private static var themeStateURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("theme-state.json")
+    }
+    private func persistThemeState() {
+        let d = UserDefaults.standard
+        let ts = Date().timeIntervalSince1970
+        d.set(ts, forKey: "_aut_theme_ts")
+        d.synchronize()
+        var state: [String: Any] = ["ts": ts, "theme": current.key,
+                                    "scrim": AutumnScrim.allCases.firstIndex(of: scrim) ?? 0]
+        if let v = d.string(forKey: AutumnSettingsSync.palettesKey) { state["palettes"] = v }
+        if let v = activeCustomID { state["palette"] = v }
+        if let v = d.string(forKey: AutumnSettingsSync.artKey) { state["art"] = v }
+        guard let data = try? JSONSerialization.data(withJSONObject: state) else { return }
+        try? FileManager.default.createDirectory(
+            at: Self.themeStateURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
+        try? data.write(to: Self.themeStateURL, options: [.atomic])
+    }
+    private static func restoreThemeStateFileIfNewer() {
+        guard let data = try? Data(contentsOf: themeStateURL),
+              let state = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let ts = state["ts"] as? Double else { return }
+        let d = UserDefaults.standard
+        guard ts > d.double(forKey: "_aut_theme_ts") else { return }
+        if let v = state["theme"] as? String { d.set(v, forKey: AutumnSettingsSync.themeKey) }
+        if let v = state["scrim"] as? Int { d.set(v, forKey: AutumnSettingsSync.scrimKey) }
+        if let v = state["palettes"] as? String { d.set(v, forKey: AutumnSettingsSync.palettesKey) }
+        if let v = state["palette"] as? String { d.set(v, forKey: AutumnSettingsSync.paletteKey) }
+        if let v = state["art"] as? String { d.set(v, forKey: AutumnSettingsSync.artKey) }
+        d.set(ts, forKey: "_aut_theme_ts")
+        d.synchronize()
+    }
+
     public func reloadFromDefaults() {
         let themeKey = UserDefaults.standard.string(forKey: AutumnSettingsSync.themeKey)
         let nextTheme = themeKey.flatMap { k in AutumnTheme.allCases.first(where: { $0.key == k }) } ?? current
@@ -669,7 +719,7 @@ public final class ThemeViewModel: ObservableObject {
         defer { suppressVaultNote = false }
         loadPaletteAndArt()
         objectWillChange.send()
-        if nextTheme != current { current = (nextTheme == .custom && activePalette == nil) ? .void : nextTheme }
+        if nextTheme != current { current = nextTheme; if current == .custom && activePalette == nil { applyCustom(AutumnPalette.coral) } }
         if nextScrim != scrim { scrim = nextScrim }
     }
 

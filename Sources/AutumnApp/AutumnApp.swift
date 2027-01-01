@@ -76,9 +76,22 @@ struct AutumnApp: App {
                     sceneVM.bindIdentity(uid: authVM.sessionUID, sid: authVM.sessionSID)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AutumnSettingsSync.localChangeNotification)) { _ in
+                    // Auto-sync BOTH ways on change: profile/theme ->
+                    // private Autumn-Ash vault, Autumn journal/modules
+                    // -> private leatr-ash (inside saveAllNow).
                     AutumnSettingsSync.scheduleDebouncedVaultWrite(
                         username: authVM.githubConnected ? authVM.githubUsername : nil
                     )
+                    if authVM.githubConnected {
+                        let user = authVM.githubUsername
+                        let sid = authVM.sessionSID
+                        let msgs = chatVM.messages
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 20_000_000_000)
+                            _ = await AutumnMemorySync.saveAllNow(
+                                username: user, sessionUID: sid, messages: msgs)
+                        }
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AutumnSettingsSync.didRestoreNotification)) { _ in
                     themeVM.reloadFromDefaults()

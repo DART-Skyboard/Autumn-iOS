@@ -234,22 +234,40 @@ public struct ShardOverlay: View {
     private var textileCanvas: some View {
         GeometryReader { g in
             Canvas { ctx, size in
+                guard size.width > 1, size.height > 1 else { return }
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: "#0a0e1a")))
+                // Faint grid so an empty canvas reads as a design surface,
+                // not a black void.
+                var grid = Path()
+                let step: CGFloat = 24
+                var gx = step
+                while gx < size.width { grid.move(to: CGPoint(x: gx, y: 0)); grid.addLine(to: CGPoint(x: gx, y: size.height)); gx += step }
+                var gy = step
+                while gy < size.height { grid.move(to: CGPoint(x: 0, y: gy)); grid.addLine(to: CGPoint(x: size.width, y: gy)); gy += step }
+                ctx.stroke(grid, with: .color(themeVM.chrome.accent.opacity(0.10)), lineWidth: 1)
                 for s in shapes {
                     drawShape(&ctx, s, in: size)
+                }
+                if shapes.isEmpty {
+                    ctx.draw(Text("TAP TO PLACE SHAPES · CYCLE TO GENERATE")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundColor(themeVM.chrome.accent.opacity(0.45)),
+                        at: CGPoint(x: size.width / 2, y: size.height / 2))
                 }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                guard g.size.width > 1, g.size.height > 1 else { return }
                 let w = 0.10 + Double.random(in: 0...0.12)
                 let h = 0.10 + Double.random(in: 0...0.12)
                 shapes.append(ShardShape(
                     tool: tool,
-                    x: Double(v.location.x / g.size.width),
-                    y: Double(v.location.y / g.size.height),
+                    x: min(max(0, Double(v.location.x / g.size.width)), 1),
+                    y: min(max(0, Double(v.location.y / g.size.height)), 1),
                     color: color.hexString,
                     w: w, h: h, opacity: 0.75
                 ))
+                if shapes.count > 200 { shapes.removeFirst(shapes.count - 200) }
             })
         }
     }
@@ -361,6 +379,12 @@ public struct ShardOverlay: View {
         }
     }
 
+    private static func deduped(_ list: [GitHubFollowUser]) -> [GitHubFollowUser] {
+        var seen = Set<String>(); var out: [GitHubFollowUser] = []
+        for c in list where seen.insert(c.login.lowercased()).inserted { out.append(c) }
+        return out
+    }
+
     private func loadContacts() async {
         restoreStarred()
         contactsError = nil
@@ -375,10 +399,10 @@ public struct ShardOverlay: View {
             // and nothing here reloaded when the account changed later. Retrying
             // once after a short delay covers that race without needing a hard
             // dependency between the two async flows.
-            contacts = try await GitHubClient.shared.fetchFollowing()
+            contacts = Self.deduped(try await GitHubClient.shared.fetchFollowing())
             if contacts.isEmpty {
                 try? await Task.sleep(nanoseconds: 700_000_000)
-                contacts = try await GitHubClient.shared.fetchFollowing()
+                contacts = Self.deduped(try await GitHubClient.shared.fetchFollowing())
             }
         } catch {
             contactsError = error.localizedDescription
