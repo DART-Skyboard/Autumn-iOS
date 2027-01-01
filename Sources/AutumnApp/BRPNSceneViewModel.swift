@@ -741,9 +741,15 @@ public final class BRPNSceneViewModel: ObservableObject {
         var dests: [SCNVector3] = targets.compactMap { sessionGroupNodes[$0]?.position }
         if dests.isEmpty { dests = [SCNVector3(0.4, 1.8, -0.3)] }
         for dest in dests.prefix(8) {
-            let geo = ThreeJSGeometry.icosahedron(radius: 0.09, detail: 0)
+            let geo = ThreeJSGeometry.icosahedron(radius: 0.2, detail: 0)
             geo.materials = [ThreeJSGeometry.wireMat(color, opacity: 1)]
             let star = SCNNode(geometry: geo)
+            let core = SCNSphere(radius: 0.1); core.segmentCount = 12
+            let coreMat = SCNMaterial()
+            coreMat.diffuse.contents = color; coreMat.emission.contents = color
+            coreMat.lightingModel = .constant
+            core.materials = [coreMat]
+            star.addChildNode(SCNNode(geometry: core))
             star.name = "ashstar"
             scene.rootNode.addChildNode(star)
             let path = sampledSpline(from: SCNVector3(0, 0, 0), to: dest)
@@ -794,7 +800,7 @@ public final class BRPNSceneViewModel: ObservableObject {
         let root = SCNNode(); root.name = "ashShard"
         let body = SCNNode()
         // Primary crystal spire — ConeGeometry(0.13, 0.55, 6), Phong, emissive 0.35, opacity 0.52.
-        let cone = SCNCone(topRadius: 0, bottomRadius: 0.13, height: 0.55)
+        let cone = SCNCone(topRadius: 0, bottomRadius: 0.2, height: 0.85)
         cone.radialSegmentCount = 6
         cone.materials = [BRPNShaderFX.crystal(main, emissive: 0.35, shininess: 80)]
         let spinner = SCNNode()
@@ -1005,24 +1011,34 @@ public final class BRPNSceneViewModel: ObservableObject {
         let geo: SCNGeometry
         switch slot {
         case 0:
-            geo = ThreeJSGeometry.octahedron(radius: (0.07 + Float.random(in: 0..<0.08)) * scale, detail: 0)
+            geo = ThreeJSGeometry.octahedron(radius: (0.16 + Float.random(in: 0..<0.10)) * scale, detail: 0)
         case 1:
-            let sph = SCNSphere(radius: CGFloat((0.045 + Float.random(in: 0..<0.03)) * scale))
+            let sph = SCNSphere(radius: CGFloat((0.11 + Float.random(in: 0..<0.05)) * scale))
             sph.segmentCount = 5
             geo = sph
         default:
-            geo = ThreeJSGeometry.tetrahedron(radius: (0.06 + Float.random(in: 0..<0.07)) * scale, detail: 0)
+            geo = ThreeJSGeometry.tetrahedron(radius: (0.15 + Float.random(in: 0..<0.09)) * scale, detail: 0)
         }
-        geo.materials = [BRPNShaderFX.glowWire(color)]
+        let solid = SCNMaterial()
+        solid.diffuse.contents = color
+        solid.emission.contents = color
+        solid.lightingModel = .constant
+        geo.materials = [solid]
         let n = SCNNode(geometry: geo)
         n.opacity = CGFloat(opacity)
+        // Wire shell around the solid core, web _mistGeo look.
+        let shell = SCNNode(geometry: geo)
+        shell.geometry = geo.copy() as? SCNGeometry
+        shell.geometry?.materials = [BRPNShaderFX.glowWire(color)]
+        shell.scale = SCNVector3(1.35, 1.35, 1.35)
+        n.addChildNode(shell)
         return n
     }
 
     private func spawnMistOutgoing(slot: Int, routes: [(curve: BRPNCurve, senderT: Float)], color: UIColor?) {
         let col = color ?? Self.mistColor(slot: slot)
         let root = SCNNode(); root.name = "mistOut"
-        let g = BRPNFXSystem.MistGroup(node: root, slot: slot, maxAge: 200, noLoop: false)
+        let g = BRPNFXSystem.MistGroup(node: root, slot: slot, maxAge: 420, noLoop: false)
         let perSpline = slot == 0 ? 5 : (slot == 1 ? 4 : 6)
         let baseOp: Float = slot == 0 ? 0.9 : (slot == 1 ? 0.85 : 0.7)
         for r in routes {
@@ -1044,7 +1060,7 @@ public final class BRPNSceneViewModel: ObservableObject {
     private func spawnMistIncoming(slot: Int, routes: [(curve: BRPNCurve, senderT: Float)], toPos: SIMD3<Float>) {
         let col = Self.mistColor(slot: slot)
         let root = SCNNode(); root.name = "mistIn"
-        let g = BRPNFXSystem.MistGroup(node: root, slot: slot, maxAge: 200, noLoop: false)
+        let g = BRPNFXSystem.MistGroup(node: root, slot: slot, maxAge: 420, noLoop: false)
         let perSpline = slot == 0 ? 5 : (slot == 1 ? 4 : 6)
         let baseOp: Float = slot == 0 ? 0.85 : (slot == 1 ? 0.8 : 0.65)
         for r in routes {
@@ -1078,7 +1094,7 @@ public final class BRPNSceneViewModel: ObservableObject {
             guard let geo = BRPNFXGeometry.polyline(r.curve.sample(36)) else { continue }
             geo.materials = [BRPNShaderFX.glowLine(color)]
             let n = SCNNode(geometry: geo)
-            n.opacity = 0.18
+            n.opacity = 0.5
             g.node.addChildNode(n)
             g.routes.append(n)
         }
