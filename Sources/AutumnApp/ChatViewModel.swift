@@ -273,6 +273,14 @@ public final class ChatViewModel: ObservableObject {
         // Shell64 socket: grammar-correct first, allocate by Tool Radian
         // rules, research (Ergo/native), then learn from the interaction.
         let allocation = Shell64Socket.shared.allocate(text, source: source)
+        // Core order of operations: buoyancy -> tools -> emotion ->
+        // 63 checks -> data kind -> 25 orders ladder -> solution.
+        // The 3D tree executes this trace, then reflexes to default.
+        let ashOrder = AshOrder.execute(
+            text, mediaKinds: files.map { $0.kind.rawValue })
+        NotificationCenter.default.post(
+            name: .ashOrderExecution, object: nil,
+            userInfo: ["trace": ashOrder.trace])
         if debugLogEnabled, let note = allocation.correctionNote, !text.isEmpty {
             messages.append(ChatMessage(role: .assistant, content: note, isInternal: false))
         }

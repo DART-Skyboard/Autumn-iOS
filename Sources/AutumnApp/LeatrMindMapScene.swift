@@ -204,6 +204,11 @@ public final class LeatrMindMapScene {
             guard let hex = note.userInfo?["accentHex"] as? String else { return }
             self?.currentEmotionTint = UIColor(hexString: hex)
         })
+        observers.append(nc.addObserver(forName: .ashOrderExecution, object: nil, queue: .main) { [weak self] note in
+            if let trace = note.userInfo?["trace"] as? [AshOrder.TraceGroup] {
+                self?.executeTrace(trace)
+            }
+        })
     }
 
     /// GEO/MAR/AERO, same hex values the buoyancy shells themselves use
@@ -398,6 +403,116 @@ public final class LeatrMindMapScene {
         }
         SCNTransaction.commit()
         sequenceNodeIDs = []
+    }
+
+
+    // MARK: — Execution-order animation
+    // Default state is the static layout. During research / analysis /
+    // report the executing nodes organize by the real order of
+    // operations: each simultaneous group moves to an ordered arc,
+    // lines connect ALL working nodes in the group (complete graph,
+    // cross-tree, multi-line per node) plus every node to every node
+    // of the next group, lines reposition with the nodes during the
+    // calculation, groups highlight in proper order, then everything
+    // reflexes back to default.
+    private var execHome: [Int: SCNVector3] = [:]
+    private var execTimer: Timer?
+    private var execPairs: [(Int, Int, UIColor)] = []
+
+    func executeTrace(_ trace: [AshOrder.TraceGroup]) {
+        func resolve(_ name: String) -> Int? {
+            if let exact = nodeByID.values.first(where: { $0.text == name }) {
+                return exact.id
+            }
+            let q = name.lowercased()
+            return nodeByID.values
+                .filter { $0.text.lowercased().contains(q) }
+                .max(by: { $0.text.count < $1.text.count })?.id
+        }
+        var groups: [[Int]] = []
+        for g in trace {
+            var ids: [Int] = []
+            for name in g.nodes {
+                if let id = resolve(name), !ids.contains(id) { ids.append(id) }
+            }
+            if !ids.isEmpty { groups.append(ids) }
+        }
+        guard !groups.isEmpty else { return }
+        let colors: [UIColor] = [.white, .systemCyan, .systemGreen,
+            .systemYellow, .systemOrange, .systemPink, .systemPurple]
+        execPairs = []
+        for (gi, ids) in groups.enumerated() {
+            let color = colors[gi % colors.count]
+            for i in ids.indices {
+                for j in ids.indices where j > i {
+                    execPairs.append((ids[i], ids[j], color))
+                }
+            }
+            if gi + 1 < groups.count {
+                for a in ids { for b in groups[gi + 1] {
+                    execPairs.append((a, b, color))
+                } }
+            }
+        }
+        // Move each group to its ordered arc, staggered by stage.
+        for (gi, ids) in groups.enumerated() {
+            let baseAngle = Float(gi) / Float(max(1, groups.count)) * 2 * .pi
+            for (mi, id) in ids.enumerated() {
+                guard let parent = nodeMeshes[id]?.parent else { continue }
+                if execHome[id] == nil { execHome[id] = parent.position }
+                let spread = (Float(mi) - Float(ids.count - 1) / 2) * 0.22
+                let target = SCNVector3(
+                    cos(baseAngle + spread) * 1.55,
+                    0.55 - Float(gi) * 0.14,
+                    sin(baseAngle + spread) * 1.55)
+                parent.removeAction(forKey: "exec")
+                parent.runAction(SCNAction.sequence([
+                    SCNAction.wait(duration: Double(gi) * 0.42),
+                    SCNAction.move(to: target, duration: 0.55),
+                ]), forKey: "exec")
+                let color = colors[gi % colors.count]
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + Double(gi) * 0.42) { [weak self] in
+                    self?.reflexPulse(id, color: color, intensity: 1.2)
+                }
+            }
+        }
+        // Lines reposition with the nodes while calculating.
+        execTimer?.invalidate()
+        execTimer = Timer.scheduledTimer(withTimeInterval: 0.12,
+                                         repeats: true) { [weak self] _ in
+            self?.rebuildExecLines()
+        }
+        let total = Double(groups.count) * 0.42 + 1.6
+        DispatchQueue.main.asyncAfter(deadline: .now() + total) { [weak self] in
+            guard let self else { return }
+            // Reflex back to default.
+            for (id, home) in self.execHome {
+                self.nodeMeshes[id]?.parent?.runAction(
+                    SCNAction.move(to: home, duration: 0.7), forKey: "exec")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                self.execTimer?.invalidate(); self.execTimer = nil
+                self.execPairs = []; self.execHome = [:]
+                self.resetSequence()
+            }
+        }
+    }
+
+    private func rebuildExecLines() {
+        let group = flowGroup ?? {
+            let g = SCNNode(); g.name = "mindmap_flow"
+            rootGroup.addChildNode(g); flowGroup = g; return g
+        }()
+        group.childNodes.forEach { $0.removeFromParentNode() }
+        for (a, b, color) in execPairs {
+            guard let pa = nodeMeshes[a]?.parent?.position,
+                  let pb = nodeMeshes[b]?.parent?.position else { continue }
+            let line = buildEdgeCylinder(from: pa, to: pb, radius: 0.004,
+                                         color: color, opacity: 0.85)
+            group.addChildNode(line)
+        }
+        group.opacity = 1
     }
 
     // MARK: — Layout
