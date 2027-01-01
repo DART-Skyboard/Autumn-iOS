@@ -75,6 +75,50 @@ public actor AutumnMusic {
         try? await ApplicationMusicPlayer.shared.skipToPreviousEntry()
     }
     public var hasQueueContext: Bool { lastQueueSongIDs.count > 1 }
+
+    // MARK: - Subscription
+    public struct SubscriptionState: Sendable {
+        public var canPlayCatalogContent: Bool
+        public var canBecomeSubscriber: Bool
+        public var hasCloudLibraryEnabled: Bool
+    }
+    public func subscriptionState() async -> SubscriptionState? {
+        guard let sub = try? await MusicSubscription.current else { return nil }
+        return SubscriptionState(
+            canPlayCatalogContent: sub.canPlayCatalogContent,
+            canBecomeSubscriber: sub.canBecomeSubscriber,
+            hasCloudLibraryEnabled: sub.hasCloudLibraryEnabled)
+    }
+
+    // MARK: - Album playback (queue the album's tracks in order)
+    public func playAlbum(albumID: String) async throws -> [MusicItem] {
+        var req = MusicCatalogResourceRequest<Album>(
+            matching: \.id, equalTo: MusicItemID(albumID))
+        req.limit = 1
+        let response = try await req.response()
+        guard let album = response.items.first else { return [] }
+        let detailed = try await album.with([.tracks])
+        let songs: [Song] = (detailed.tracks ?? []).compactMap { track in
+            if case .song(let song) = track { return song }
+            return nil
+        }
+        guard !songs.isEmpty else { return [] }
+        ApplicationMusicPlayer.shared.queue = ApplicationMusicPlayer.Queue(for: songs)
+        lastQueueSongIDs = songs.map { $0.id.rawValue }
+        try await ApplicationMusicPlayer.shared.play()
+        return songs.map { MusicItem(id: $0.id.rawValue, title: $0.title,
+                                     artist: $0.artistName, type: "song") }
+    }
+
+    /// Title/artist of the queue's current entry, for UI sync after skips.
+    public func currentEntry() -> (title: String, artist: String)? {
+        guard let entry = ApplicationMusicPlayer.shared.queue.currentEntry,
+              case .song(let song) = entry.item else { return nil }
+        return (song.title, song.artistName)
+    }
+    public var isPlayingNow: Bool {
+        ApplicationMusicPlayer.shared.state.playbackStatus == .playing
+    }
 }
 
 public struct MusicItem: Sendable, Identifiable {

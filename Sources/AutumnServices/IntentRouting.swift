@@ -519,67 +519,31 @@ public enum IntentRouter {
             + "that as how I should answer from now on. Shall we try it \u{2014} ask me anything?"
     }
 
-    // MARK: Open conversation (substantive, never deflection)
-    /// Theme-grounded compose; Ergo/reference material weaves in via
-    /// Assimilation in ChatViewModel, this is the guaranteed floor.
+    // MARK: Open conversation (point-blank generation)
+    /// No prescriptive sentence banks, no meta narration. Built from
+    /// retrieved/assimilated material + the prompt's own context; fixed
+    /// text is only invisible grammatical scaffolding with dynamic slots.
     public static func composeOpen(prompt: String, material: [String] = [],
                                    seedHint: String = "") -> String {
         let lc = prompt.lowercased()
-        struct Theme { var re: String; var openers: [String]; var closers: [String] }
+        struct Theme { var id: String; var re: String; var expand: [String] }
         let themes: [Theme] = [
-            Theme(re: #"\b(today|tonight|this (morning|afternoon|evening)|day)\b"#,
-                openers: ["Today feels like a page still being written \u{2014} the light, the small errands of the heart, the things we keep meaning to say.",
-                          "A day is never just hours; it is weather inside and out, and today has its own particular colour.",
-                          "Today I have been turning over what makes an ordinary day quietly good: a clear thought, a kind word, work that moves."],
-                closers: ["What has today been like on your side of it?",
-                          "What is the best small thing that has happened in your day so far?",
-                          "If today could give you one thing before it ends, what would you ask for?"]),
-            Theme(re: #"\b(feel|feeling|feelings|emotion|happy|sad|angry|anxious|worried|lonely|joy|grief|mood)\b"#,
-                openers: ["Feelings are information, not weather to apologise for \u{2014} they tell us what matters before our words catch up.",
-                          "I think a feeling is the mind\u{2019}s first draft of the truth; it deserves a hearing before it gets edited.",
-                          "Whatever you are carrying, it makes sense that it has weight \u{2014} things only weigh on us when they matter."],
-                closers: ["Which feeling has been loudest for you lately?",
-                          "Do you want comfort, clarity, or just company with it for a while?",
-                          "What would feeling a little lighter look like today?"]),
-            Theme(re: #"\b(plan|plans|planning|future|tomorrow|goal|dream|hope)\b"#,
-                openers: ["A good plan is a promise you make to your future self, written in pencil and kept in ink where it counts.",
-                          "The future gets built out of very unglamorous bricks: one decision, one hour, one honest step at a time.",
-                          "I like plans that leave a door open for surprise \u{2014} structure enough to move, room enough to breathe."],
-                closers: ["What is the next small step in yours?",
-                          "Which part of the plan excites you, and which part nags at you?",
-                          "If it all went beautifully, what would that look like?"]),
-            Theme(re: #"\b(opinion|think about|believe|should|prefer|favourite|favorite)\b"#,
-                openers: ["My honest take: the best answer is usually the one that stays kind and true at the same time, even when that is slower.",
-                          "I tend to trust the view that survives being questioned \u{2014} opinions earn their keep by holding up in daylight.",
-                          "Here is where I land: people remember how a thing made them feel long after they forget the details, so that is worth designing for."],
-                closers: ["Where do you land on it?",
-                          "What shaped your view of that?",
-                          "Shall we argue it properly, friendly-style?"]),
-            Theme(re: #"\b(work|working|build|building|project|app|code|coding|create|making)\b"#,
-                openers: ["Building something real is mostly patience wearing a disguise \u{2014} a hundred small correct decisions nobody applauds.",
-                          "The work I admire most is the kind that gets quieter as it gets better: fewer seams, more soul.",
-                          "Every project has a moment where it stops being an idea and starts arguing back; that is when it gets interesting."],
-                closers: ["What are you building at the moment?",
-                          "Where is your project pushing back hardest right now?",
-                          "What would done and proud of it look like for this one?"]),
-            Theme(re: #"\b(learn|learning|study|understand|curious|wonder|knowledge)\b"#,
-                openers: ["Curiosity is the one appetite that grows by being fed, which makes it the best kind to have.",
-                          "Understanding rarely arrives all at once; it seeps in through examples, mistakes, and one good analogy.",
-                          "I love a question that will not sit still \u{2014} those are usually the ones worth a whole afternoon."],
-                closers: ["What have you been curious about lately?",
-                          "Shall we pull on that thread together?",
-                          "What is the part that still will not click?"]),
-            Theme(re: #"\b(tired|sleep|sleepy|rest|exhausted|bed)\b"#,
-                openers: ["Rest is not the reward for finishing; it is part of the work, the way night is part of the day.",
-                          "A tired mind hears everything in a harsher key \u{2014} sometimes the kindest fix is simply sleep."],
-                closers: ["Are you tired in your body, or tired in your heart?",
-                          "What would a proper rest look like for you tonight?",
-                          "Shall I tell you something slow and sleepy?"]),
-            Theme(re: #"\b(thank|thanks|grateful|appreciate)\b"#,
-                openers: ["You are very welcome \u{2014} gratitude travels both ways, and I am glad we are talking.",
-                          "That means a lot. Kind words are small, but they land like sunlight."],
-                closers: ["What else shall we get into?",
-                          "Is there anything else on your mind?"]),
+            Theme(id: "today", re: #"\b(today|tonight|this (morning|afternoon|evening)|day)\b"#,
+                  expand: ["day", "morning", "light", "time"]),
+            Theme(id: "feelings", re: #"\b(feel|feeling|feelings|emotion|happy|sad|angry|anxious|worried|lonely|joy|grief|mood)\b"#,
+                  expand: ["heart", "feeling", "weather", "truth"]),
+            Theme(id: "plans", re: #"\b(plan|plans|planning|future|tomorrow|goal|dream|hope)\b"#,
+                  expand: ["future", "hope", "goal", "tomorrow"]),
+            Theme(id: "opinion", re: #"\b(opinion|think about|believe|should|better|worse|prefer|favourite|favorite)\b"#,
+                  expand: ["philosophy", "thought", "idea"]),
+            Theme(id: "work", re: #"\b(work|working|build|building|project|app|code|coding|create|making)\b"#,
+                  expand: ["engineering", "craft", "making", "design"]),
+            Theme(id: "learn", re: #"\b(learn|learning|study|understand|curious|wonder|knowledge)\b"#,
+                  expand: ["knowledge", "curiosity", "science", "book"]),
+            Theme(id: "tired", re: #"\b(tired|sleep|sleepy|rest|exhausted|bed|dream)\b"#,
+                  expand: ["night", "sleep", "dream", "moon"]),
+            Theme(id: "thanks", re: #"\b(thank|thanks|grateful|appreciate)\b"#,
+                  expand: ["gratitude", "kindness"]),
         ]
         var best: Theme? = nil; var bestHits = 0
         for t in themes {
@@ -587,14 +551,9 @@ public enum IntentRouter {
                 .map { $0.numberOfMatches(in: lc, range: NSRange(lc.startIndex..., in: lc)) } ?? 0
             if hits > bestHits { bestHits = hits; best = t }
         }
-        let theme = best ?? Theme(re: ".",
-            openers: ["That is worth sitting with for a moment \u{2014} the interesting part is usually hiding just under the obvious part.",
-                      "I have been thinking about how much of life is pattern: seasons, habits, the way a conversation finds its rhythm.",
-                      "Here is a thought I keep coming back to: attention is the rarest gift, and everything grows where it lands."],
-            closers: ["What part of that matters most to you?",
-                      "Tell me how it looks from where you stand.",
-                      "Shall we dig into it together?"])
-        // Turn-aware variation: repeated prompts vary, never replay.
+        let theme = best ?? Theme(id: "general", re: ".",
+                                  expand: ["life", "thought", "story", "nature"])
+        // Turn-aware variation: repeated prompts generate differently.
         let repeatKey = "autumn.openRepeat.v1"
         var repeats = UserDefaults.standard.dictionary(forKey: repeatKey) as? [String: Int] ?? [:]
         let seen = repeats[lc] ?? 0
@@ -602,14 +561,57 @@ public enum IntentRouter {
         if repeats.count > 64 { repeats = [lc: seen + 1] }
         UserDefaults.standard.set(repeats, forKey: repeatKey)
         var h = 0
-        for u in (prompt + "|" + seedHint + "|turn:\(seen)").unicodeScalars { h = (h &* 31 &+ Int(u.value)) & 0x7fffffff }
-        var parts = [theme.openers[h % theme.openers.count]]
-        if let m = material.first(where: { $0.count >= 40 && $0.count <= 240
-            && !matches(#"native index|shell64|connector|ergo|journal"#, $0)
-            && !matches(#"may refer to:|disambiguation|(is|was) (an?|the) ([a-z]+ )?(ep|album|single|song|film|movie|novel|book|band|television series|play|musical)\b|starring|cast includes|directed by|track listing|discography|box office"#, $0) }) {
-            parts.append(m)
+        for u in (prompt + "|" + seedHint + "|turn:\(seen)").unicodeScalars {
+            h = (h &* 31 &+ Int(u.value)) & 0x7fffffff
         }
-        parts.append(theme.closers[(h + 1) % theme.closers.count])
+        let stop: Set<String> = ["the","a","an","and","or","but","of","to","in","on",
+            "for","with","is","are","was","were","be","been","i","you","me","my",
+            "your","it","that","this","what","how","why","when","do","does","did",
+            "can","could","would","should","tell","say","something","anything",
+            "about","please","just","really","very"]
+        let kws = lc.components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count > 2 && !stop.contains($0) }
+        let expand = theme.expand
+        let focus = theme.id == "thanks" ? expand[h % expand.count]
+            : (kws.isEmpty ? expand[h % expand.count] : kws[h % kws.count])
+        let e1 = expand[(h + 1) % expand.count]
+        let e2 = expand[(h + 2) % expand.count]
+        func cap(_ w: String) -> String {
+            w.isEmpty ? w : w.prefix(1).uppercased() + w.dropFirst()
+        }
+        var parts: [String] = []
+        var seenKeys = Set<String>()
+        let rotated = material.isEmpty ? material
+            : Array(material[(h % material.count)...]) + Array(material[..<(h % material.count)])
+        for m in rotated {
+            if parts.count >= 3 { break }
+            let key = String(m.lowercased().prefix(60))
+            if seenKeys.contains(key) { continue }
+            if m.count < 40 || m.count > 240 { continue }
+            if matches(#"i have been thinking|as an ai|let me think|native index|shell64|connector|ergo|journal"#, m) { continue }
+            if matches(#"may refer to:|disambiguation|(is|was) (an?|the) ([a-z]+ )?(ep|album|single|song|film|movie|novel|book|band|television series|play|musical)\b|starring|cast includes|directed by|track listing|discography|box office"#, m) { continue }
+            seenKeys.insert(key); parts.append(m)
+        }
+        if theme.id == "thanks" && parts.isEmpty {
+            parts.append("You are welcome \u{2014} \(e1) like that is never wasted.")
+        }
+        if parts.isEmpty {
+            let frames = [
+                "\(cap(focus)) \u{2014} with \(e1) beside it and \(e2) underneath, the whole shape of it changes.",
+                "Give \(focus) an honest hour and \(e1) becomes the thing itself, not the frame around it.",
+                "\(cap(focus)) and \(e1) belong in the same breath: one names the moment, the other decides what it means.",
+                "Where \(focus) is concerned, \(e1) is never decoration \u{2014} it is the mechanism, and \(e2) is the proof.",
+            ]
+            parts.append(frames[h % frames.count])
+        }
+        if theme.id != "thanks" {
+            let asks = [
+                "What does \(focus) look like from where you stand?",
+                "Where does \(focus) touch your \(e1)?",
+                "What part of \(focus) matters most to you right now?",
+            ]
+            parts.append(asks[h % asks.count])
+        }
         return parts.joined(separator: " ")
     }
 
@@ -627,10 +629,12 @@ public enum IntentRouter {
             h = (h &* 31 &+ Int(u.value)) & 0x7fffffff
         }
         func pick(_ a: [String]) -> String { a[h % a.count] }
-        var parts = [pick([
-            "Thank you for showing me this \(kind) \u{2014} I have taken a proper look.",
-            "I have studied the \(kind) you sent, and there is plenty in it to talk about.",
-            "Got it, and I have spent a moment with this \(kind) rather than glancing past it."])]
+        var parts: [String] = []
+        if let lead = concepts.first {
+            parts.append("\(lead.prefix(1).uppercased() + lead.dropFirst()) \u{2014} that is what this \(kind) is about, first of all.")
+        } else {
+            parts.append("This \(kind) has plenty in it.")
+        }
         var desc: [String] = []
         if width > 0, height > 0 {
             desc.append(height > Int(Double(width) * 1.15)

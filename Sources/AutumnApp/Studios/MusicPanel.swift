@@ -21,6 +21,9 @@ struct MusicPanel: View {
     @State private var isPlaying = false
     @State private var playError: String? = nil
     @State private var hasQueueContext = false
+    @State private var canPlayCatalog: Bool? = nil
+    @State private var canBecomeSubscriber = false
+    @State private var showSubscriptionOffer = false
 
     var body: some View {
         let chrome = themeVM.chrome
@@ -36,7 +39,21 @@ struct MusicPanel: View {
                 requestView(chrome: chrome)
             }
         }
-        .onAppear { authStatus = MusicAuthorization.currentStatus }
+        .onAppear {
+            authStatus = MusicAuthorization.currentStatus
+            Task {
+                if let sub = await AutumnMusic.shared.subscriptionState() {
+                    canPlayCatalog = sub.canPlayCatalogContent
+                    canBecomeSubscriber = sub.canBecomeSubscriber
+                }
+                if let cur = await AutumnMusic.shared.currentEntry() {
+                    nowPlayingTitle = cur.title; nowPlayingArtist = cur.artist
+                    isPlaying = await AutumnMusic.shared.isPlayingNow
+                    hasQueueContext = await AutumnMusic.shared.hasQueueContext
+                }
+            }
+        }
+        .musicSubscriptionOffer(isPresented: $showSubscriptionOffer)
     }
 
     // MARK: — Authorization gate
@@ -96,6 +113,21 @@ struct MusicPanel: View {
 
     private func content(chrome: AutumnTheme) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if canPlayCatalog == false {
+                HStack(spacing: 8) {
+                    Image(systemName: "music.note").foregroundColor(chrome.accent)
+                    Text("No Apple Music subscription on this account \u{2014} previews only.")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.65))
+                    Spacer()
+                    if canBecomeSubscriber {
+                        Button("Subscribe") { showSubscriptionOffer = true }
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(chrome.accent)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.top, 10)
+            }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
@@ -203,7 +235,10 @@ struct MusicPanel: View {
             // results around it) have nothing to skip to, so these dim
             // rather than pretend to work.
             Button {
-                Task { await AutumnMusic.shared.skipToPrevious() }
+                Task {
+                    await AutumnMusic.shared.skipToPrevious()
+                    await syncNowPlaying()
+                }
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 15))
@@ -230,7 +265,10 @@ struct MusicPanel: View {
                     .foregroundColor(chrome.accent)
             }
             Button {
-                Task { await AutumnMusic.shared.skipToNext() }
+                Task {
+                    await AutumnMusic.shared.skipToNext()
+                    await syncNowPlaying()
+                }
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 15))
@@ -266,17 +304,43 @@ struct MusicPanel: View {
         isSearching = false
     }
 
+    private func syncNowPlaying() async {
+        // Give the player a beat to advance its current entry.
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        if let cur = await AutumnMusic.shared.currentEntry() {
+            nowPlayingTitle = cur.title; nowPlayingArtist = cur.artist
+        }
+        isPlaying = await AutumnMusic.shared.isPlayingNow
+        hasQueueContext = await AutumnMusic.shared.hasQueueContext
+    }
+
     private func play(_ item: AutumnServices.MusicItem) async {
-        guard item.type == "song" else { return } // albums/artists: browse only for now
         playError = nil
         do {
-            try await AutumnMusic.shared.play(songID: item.id, queueContext: results)
-            nowPlayingTitle = item.title
-            nowPlayingArtist = item.artist
+            switch item.type {
+            case "song":
+                try await AutumnMusic.shared.play(songID: item.id, queueContext: results)
+                nowPlayingTitle = item.title
+                nowPlayingArtist = item.artist
+            case "album":
+                let tracks = try await AutumnMusic.shared.playAlbum(albumID: item.id)
+                guard let first = tracks.first else {
+                    playError = "That album has no playable tracks."
+                    return
+                }
+                nowPlayingTitle = first.title
+                nowPlayingArtist = first.artist
+            case "artist":
+                query = item.title
+                await runSearch()
+                return
+            default:
+                return
+            }
             isPlaying = true
             hasQueueContext = await AutumnMusic.shared.hasQueueContext
         } catch {
-            playError = "Couldn't play — \(error.localizedDescription)"
+            playError = "Couldn't play \u{2014} \(error.localizedDescription)"
         }
     }
 }
