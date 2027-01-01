@@ -64,7 +64,7 @@ public struct AppShellView: View {
                 if appNav.showFeedback { FeedbackSheet().transition(.opacity) }
                 if appNav.showAdmin, circuit.allows(authVM) { AdminDrawerView().transition(.move(edge: .leading)) }
                 if appNav.showMantis { studioWrap { MantisNavWebView() } }
-                if appNav.showRadar { MantisRadarView() }
+                if appNav.showRadar { MantisRadarOverlayCard() }
                 // TF140: MUSIC is a frosted overlay now (matching Admin's
                 // visual style), not a full-screen StudioHostView wrap —
                 // handled as its own sibling condition, excluded below.
@@ -629,6 +629,59 @@ public final class AppNavigation: ObservableObject {
             case .mathSolver: return "MATH SOLVER"
             case .latexCanvas: return "LATEX CANVAS"
             case .music: return "MUSIC"
+            }
+        }
+    }
+}
+
+/// MANTIS RADAR as draggable themed overlay card (Math Solver
+/// reference): rounded glass, theme accent/opacity, close X,
+/// app visible behind — not a fullscreen takeover.
+struct MantisRadarOverlayCard: View {
+    @EnvironmentObject var themeVM: ThemeViewModel
+    @EnvironmentObject var appNav: AppNavigation
+    @State private var offset: CGSize = .zero
+    @State private var dragStart: CGSize = .zero
+    var body: some View {
+        GeometryReader { geo in
+            let w = min(920, geo.size.width * 0.95)
+            let h = min(680, geo.size.height * 0.84)
+            ZStack {
+                Color.black.opacity(0.25).ignoresSafeArea()
+                    .onTapGesture { appNav.showRadar = false }
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("📡 MANTIS RADAR")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .tracking(2).foregroundColor(themeVM.chrome.accent)
+                        Spacer()
+                        Button("✕") { appNav.showRadar = false }
+                            .foregroundColor(.white.opacity(0.7))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture()
+                        .onChanged { v in
+                            offset = CGSize(width: dragStart.width + v.translation.width,
+                                            height: dragStart.height + v.translation.height)
+                        }
+                        .onEnded { _ in dragStart = offset })
+                    MantisRadarView()
+                }
+                .frame(width: w, height: h)
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(themeVM.chrome.surface.opacity(0.55))
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 14)
+                    .stroke(themeVM.chrome.accent.opacity(0.35), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                .offset(offset)
+                .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
         }
     }

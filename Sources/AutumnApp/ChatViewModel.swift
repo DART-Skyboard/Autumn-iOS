@@ -431,6 +431,13 @@ public final class ChatViewModel: ObservableObject {
                 research.ergoTexts = ["Ergo Shell64 is connected with "
                     + "\(ErgoConnector.shared.shardCount ?? 65) shards of decoded index material."]
             }
+            // Web-research layer (news/factual/definition): Wikipedia
+            // REST search+summary, public, timeout-bounded, fallback
+            // to local material. Provenance debug-only.
+            if intent == .factual || intent.kind == "definition" {
+                research.webTexts = await WebResearch.fetch(
+                    prompt: allocation.correctedText)
+            }
             if let built = Assimilation.compose(
                 prompt: allocation.correctedText, intent: intent,
                 research: research,
@@ -769,7 +776,7 @@ public final class ChatViewModel: ObservableObject {
         }
         // Echo handling: while Autumn speaks, require much louder input
         // (real barge-in) before treating it as user speech.
-        let echoBoost: Float = isSpeaking ? 6.0 : 1.0
+        let echoBoost: Float = isSpeaking ? 2.0 : 1.0 // mic stays live during TTS; echo handled by transcript overlap, not by deafening VAD
         let onThreshold = max(noiseFloor * 4, 0.012) * echoBoost
         let offThreshold = max(noiseFloor * 2, 0.006) * echoBoost
         let now = Date()
@@ -931,7 +938,9 @@ public final class ChatViewModel: ObservableObject {
                 // text-only and voice bypasses it entirely. Echo guard:
                 // ignore transcripts while TTS speaks unless voice is
                 // active, and never auto-send her own spoken reply.
-                if self.isSpeaking && !self.voiceActive { return }
+                // Recognition stays live while Autumn speaks: only
+                // her own echo (word-overlap) is suppressed; user
+                // speech/barge-in always reaches the queue.
                 if self.isOwnEcho(text) { return }
                 self.liveTranscript = text
                 self.lastTranscriptChangeAt = Date()
@@ -1102,6 +1111,9 @@ extension ChatViewModel {
             }
             if ocr != nil { concepts.append("readable text") }
         }
+        _ = IntuitionStore.record(kind: kind, colors: colors,
+            brightness: brightness, edgeDensity: edgeDensity,
+            width: width, height: height, concepts: concepts, ocrText: ocr)
         return IntentRouter.composeAttachmentReply(
             kind: kind, count: files.count, colors: colors,
             brightness: brightness, edgeDensity: edgeDensity,

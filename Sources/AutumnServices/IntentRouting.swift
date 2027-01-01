@@ -95,6 +95,16 @@ public enum IntentRouter {
             return .creative(form: form, topic: topic,
                              bedtime: matches(#"bedtime|good ?night|sleep"#, lc))
         }
+        // News/current-events is research, not personal-open.
+        if matches(#"\b(news|headlines?|current events|what'?s happening|latest)\b"#, lc)
+            && !matches(#"\b(story|poem|song)\b"#, lc) {
+            return .factual
+        }
+        // Personal/open before definition/factual (web parity):
+        // "tell me something about today", "what are your plans?"
+        if matches(#"\b(your|you)\b[^?.!]*\bplans?\b|\b(how do you feel|your feelings?|feel about)\b|\b(your (opinion|thoughts?|take|view)|what do you (think|believe|prefer))\b|\b(something|anything) about (today|tonight)\b|\bhow (was|is) your day\b|\btell me about your day\b|^(i had|i've had) a (long|rough|hard|good|great|strange) day\b"#, lc) {
+            return .conversation
+        }
         if matches(#"\b(what does|what do)\b[^?]*\bmean\b|\bdefine\b|\bdefinition of\b|\bmeaning of\b"#, lc) {
             let term = firstCapture(
                 #"(?:what does|what do|define|definition of|meaning of)\s+["']?([^"'?.]+?)["']?(?:\s+mean)?[.?!]*$"#, text)?
@@ -584,11 +594,19 @@ public enum IntentRouter {
             closers: ["What part of that matters most to you?",
                       "Tell me how it looks from where you stand.",
                       "Shall we dig into it together?"])
+        // Turn-aware variation: repeated prompts vary, never replay.
+        let repeatKey = "autumn.openRepeat.v1"
+        var repeats = UserDefaults.standard.dictionary(forKey: repeatKey) as? [String: Int] ?? [:]
+        let seen = repeats[lc] ?? 0
+        repeats[lc] = seen + 1
+        if repeats.count > 64 { repeats = [lc: seen + 1] }
+        UserDefaults.standard.set(repeats, forKey: repeatKey)
         var h = 0
-        for u in (prompt + "|" + seedHint).unicodeScalars { h = (h &* 31 &+ Int(u.value)) & 0x7fffffff }
+        for u in (prompt + "|" + seedHint + "|turn:\(seen)").unicodeScalars { h = (h &* 31 &+ Int(u.value)) & 0x7fffffff }
         var parts = [theme.openers[h % theme.openers.count]]
         if let m = material.first(where: { $0.count >= 40 && $0.count <= 240
-            && !matches(#"native index|shell64|connector|ergo|journal"#, $0) }) {
+            && !matches(#"native index|shell64|connector|ergo|journal"#, $0)
+            && !matches(#"may refer to:|disambiguation|(is|was) (an?|the) ([a-z]+ )?(ep|album|single|song|film|movie|novel|book|band|television series|play|musical)\b|starring|cast includes|directed by|track listing|discography|box office"#, $0) }) {
             parts.append(m)
         }
         parts.append(theme.closers[(h + 1) % theme.closers.count])

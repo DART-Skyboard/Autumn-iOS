@@ -108,7 +108,15 @@ public final class MaritimeFeed: ObservableObject {
             }
             vesselMap = next
             vessels = Array(vesselMap.values)
-            status = "AIS \(relayStatus.uppercased()) (\(vessels.count))"
+            if relayStatus == "connecting" && vessels.isEmpty {
+                // Relay is up but its AISStream upstream has sent
+                // nothing: key invalid/rejected or env not set on
+                // the relay host. Admin: check AISSTREAM_API_KEY
+                // in Render env for leatr-ash, then redeploy.
+                status = "AIS relay up, upstream silent (0) — admin: check AISSTREAM_API_KEY on relay"
+            } else {
+                status = "AIS \(relayStatus.uppercased()) (\(vessels.count))"
+            }
             if let sel = selectedVessel, let updated = vesselMap[sel.id] {
                 selectedVessel = updated
             }
